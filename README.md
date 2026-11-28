@@ -22,7 +22,7 @@ The interface opens at [http://127.0.0.1:8780](http://127.0.0.1:8780). Search th
 
 ## Troubleshooting
 
-The application checks that FFmpeg is on PATH before opening the workbench and before downloading a book. On Windows, use `Get-Command ffmpeg` and `ffmpeg -version` to verify it. Restart the terminal after changing PATH. Batch failures identify the failed stage and safe diagnostic in both the UI and terminal; valid checkpoints are retained for retry.
+The application checks that FFmpeg is on PATH before opening the workbench and before downloading a book. On Windows, use `Get-Command ffmpeg` and `ffmpeg -version` to verify it. Restart the terminal after changing PATH. Batch failures identify the failed stage and safe diagnostic in both the UI and terminal; valid checkpoints are retained for retry. EPUB diagnostics expose specific parser rejection reasons, distinguish busy/selection errors from source failures, and redact unexpected exception details. On Windows the listener uses exclusive address ownership; stop any existing workbench before restarting, or choose another free port.
 
 ## Processing
 

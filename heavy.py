@@ -164,13 +164,13 @@ class Library:
         return self.inspect_companion(item_id, file_id, extract_assets)
 
     def inspect_companion(self, item_id, file_id, inspect):
-        from epub_inventory import MAX_EPUB_BYTES
+        from epub_inventory import EpubError, MAX_EPUB_BYTES
 
         identifier(item_id)
         identifier(file_id)
         candidate = next((row for row in self.companions(item_id) if row.file_id == file_id), None)
         if candidate is None or candidate.format != "epub":
-            raise ValueError("Unknown EPUB companion")
+            raise EpubError("Selected EPUB companion is unavailable or no longer an EPUB")
         if candidate.size > MAX_EPUB_BYTES:
             raise SourceError("size_limit")
 

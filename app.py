@@ -3,6 +3,8 @@ import getpass
 import warnings
 import json
 import os
+import socket
+import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import threading
@@ -10,10 +12,18 @@ import webbrowser
 
 from heavy import Library, TranscriberServer, GpuEngine, process_book, ROOT, atomic_json, SourceError, WorkbenchError, require_ffmpeg, preview_alignment, preview_visual_timing, prepare_enrichment
 from epub_alignment import AlignmentError
-from epub_assets import AssetError
+from epub_inventory import EpubError
 from epub_enrichment import EnrichmentError
 from epub_delivery import DeliveryError, prepare_delivery
 from companions import CompanionError, choose_epub
+
+
+class WorkbenchSelectionError(ValueError):
+    pass
+
+
+class WorkbenchBusyError(ValueError):
+    pass
 
 
 class Workbench:
@@ -41,7 +51,7 @@ class Workbench:
     def companions(self, item):
         with self.lock:
             if item not in self.catalog:
-                raise ValueError("Unknown book")
+                raise WorkbenchSelectionError("Unknown book; refresh the library")
         return {"item_id": item, "files": [row.public() for row in self.library.companions(item)]}
 
     def epub_inventory(self, item, file_id):
@@ -65,9 +75,9 @@ class Workbench:
     def inspect_companion(self, item, inspect, *private_fields):
         with self.lock:
             if not isinstance(item, str) or item not in self.catalog:
-                raise ValueError("Unknown book")
+                raise WorkbenchSelectionError("Unknown book; refresh the library")
             if self.running or self.inspecting_epub:
-                raise ValueError("Workbench is busy")
+                raise WorkbenchBusyError("Workbench is busy; wait for the current operation")
             self.inspecting_epub = True
         try:
             return {key: value for key, value in inspect().items() if key not in private_fields}
@@ -78,7 +88,7 @@ class Workbench:
     def cover(self, item):
         with self.lock:
             if item not in self.catalog:
-                raise ValueError("Unknown book")
+                raise WorkbenchSelectionError("Unknown book; refresh the library")
         return self.library.cover(item)
 
     def start(self, ids, include_ebook=True):
@@ -86,7 +96,7 @@ class Workbench:
             raise ValueError("Invalid enrichment preference")
         with self.lock:
             if self.running or self.inspecting_epub:
-                raise ValueError("Workbench is busy")
+                raise WorkbenchBusyError("Workbench is busy; wait for the current operation")
             if (not isinstance(ids, list) or not 1 <= len(ids) <= 32 or
                     any(not isinstance(item, str) or item not in self.catalog for item in ids) or
                     len(set(ids)) != len(ids)):
@@ -105,7 +115,7 @@ class Workbench:
     def enrichment_error(error):
         if isinstance(error, SourceError):
             return "Audiobookshelf: " + error.code
-        if isinstance(error, (CompanionError, AlignmentError, AssetError, EnrichmentError, DeliveryError)):
+        if isinstance(error, (CompanionError, EpubError, EnrichmentError, DeliveryError)):
             return str(error)
         return "Unexpected enrichment failure (" + type(error).__name__ + ")"
 
@@ -170,6 +180,16 @@ def load_static_assets():
             for route, (path, kind) in {"/": ("index.html", "text/html"),
                                         "/app.js": ("app.js", "text/javascript"),
                                         "/style.css": ("style.css", "text/css")}.items()}
+
+
+class WorkbenchHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = os.name != "nt"
+    allow_reuse_port = False
+
+    def server_bind(self):
+        if os.name == "nt":
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -255,14 +275,24 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError()
                 self.server.workbench.start(value["ids"], value.get("include_ebook", True))
                 self.json({"accepted": True}, 202)
-        except (AlignmentError, AssetError, EnrichmentError) as error:
+        except (EpubError, CompanionError, EnrichmentError, DeliveryError) as error:
+            print("EPUB operation rejected: " + str(error), flush=True)
+            self.json({"error": str(error)}, 422)
+        except WorkbenchBusyError as error:
+            self.json({"error": str(error)}, 409)
+        except WorkbenchSelectionError as error:
             self.json({"error": str(error)}, 400)
         except SourceError as error:
             self.json({"error": "Audiobookshelf: " + error.code}, 502)
-        except (ValueError, TypeError, KeyError, OSError):
-            self.json({"error": "Cannot inspect EPUB: unsupported file, invalid selection or busy workbench"
-                       if self.path in ("/api/epub-inventory", "/api/epub-alignment", "/api/epub-assets", "/api/epub-timing", "/api/epub-enrichment") else
+        except (ValueError, TypeError, KeyError):
+            self.json({"error": "Invalid EPUB operation parameters"
+                       if self.path.startswith("/api/epub-") else
                        "Cannot start: select known books and wait for the current batch"}, 400)
+        except OSError:
+            self.json({"error": "Local file or storage operation failed"}, 500)
+        except Exception as error:
+            print("Unexpected workbench operation failure: " + type(error).__name__, flush=True)
+            self.json({"error": "Unexpected workbench operation failure (" + type(error).__name__ + ")"}, 500)
 
 
 def authenticate(address, source_id):
@@ -315,7 +345,12 @@ def main():
     except (ValueError, SourceError, getpass.GetPassWarning, EOFError, KeyboardInterrupt):
         print("Audiobookshelf authentication failed or cancelled. Check your credentials and server access.")
         return 1
-    with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:
+    try:
+        listener = WorkbenchHTTPServer(("127.0.0.1", args.port), Handler)
+    except OSError:
+        print(f"Cannot listen on 127.0.0.1:{args.port}; stop the existing workbench or choose a free --port.", file=sys.stderr)
+        return 1
+    with listener as server:
         server.host = f"127.0.0.1:{args.port}"
         server.workbench = Workbench(library, destination, config["profile"], args.work_dir.resolve())
         server.static_assets = load_static_assets()
