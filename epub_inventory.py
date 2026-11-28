@@ -25,7 +25,8 @@ FONT_TYPES = {
     "font/woff2": {".woff2"}, "font/collection": {".ttc", ".otc"},
     "application/vnd.ms-opentype": {".otf", ".ttf"},
     "application/font-sfnt": {".otf", ".ttf", ".ttc", ".otc"},
-    "application/x-font-ttf": {".ttf"}, "application/x-font-opentype": {".otf"},
+    "application/x-font-ttf": {".ttf"}, "application/x-font-truetype": {".ttf"},
+    "application/x-font-opentype": {".otf"},
     "application/font-woff": {".woff"},
 }
 

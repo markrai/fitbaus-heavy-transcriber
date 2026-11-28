@@ -59,6 +59,43 @@ class InventoryTests(unittest.TestCase):
             self.assertNotIn("OPS/fonts/Text.otf", result["resources"])
             self.assertEqual(result["image_count"], 1)
 
+    def test_legacy_truetype_obfuscation_with_five_fonts(self):
+        names = [f"fonts/{index:05d}.ttf" for index in (3, 1, 4, 2, 5)]
+        manifest = "".join(
+            f'<item id="font{index}" href="../{name}" media-type="application/x-font-truetype"/>'
+            for index, name in enumerate(names))
+        package = PACKAGE.replace(b"</manifest>", manifest.encode("ascii") + b"</manifest>")
+        entries = []
+        for name in names:
+            descriptor = encryption(uri=name, algorithm="http://ns.adobe.com/pdf/enc#RC")
+            start = descriptor.index(b"<enc:EncryptedData>")
+            end = descriptor.index(b"</enc:EncryptedData>") + len(b"</enc:EncryptedData>")
+            entries.append(descriptor[start:end])
+        descriptor = (b'<encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container" '
+                      b'xmlns:enc="http://www.w3.org/2001/04/xmlenc#">' +
+                      b"".join(entries) + b"</encryption>")
+        data = epub(package, extra=tuple((name, b"opaque font") for name in names) +
+                    (("META-INF/encryption.xml", descriptor),))
+        original = zipfile.ZipFile.read
+
+        def read(archive, member, *args, **kwargs):
+            self.assertNotIn(getattr(member, "filename", member), names)
+            return original(archive, member, *args, **kwargs)
+
+        with patch.object(zipfile.ZipFile, "read", read):
+            result = inspect_epub(io.BytesIO(data), include_resources=True)
+        self.assertEqual(result["ignored_obfuscated_font_count"], 5)
+        self.assertTrue(set(names).isdisjoint(result["resources"]))
+        self.assertEqual(result["image_count"], 1)
+        self.assertEqual(result["spine_count"], 1)
+
+    def test_legacy_truetype_type_requires_matching_extension(self):
+        package = FONT_PACKAGE.replace(b"application/vnd.ms-opentype", b"application/x-font-truetype")
+        with self.assertRaisesRegex(EpubError, "non-font"):
+            inspect_epub(io.BytesIO(epub(package, extra=(
+                ("OPS/fonts/Text.otf", b"opaque font"),
+                ("META-INF/encryption.xml", encryption())))))
+
     def test_reject_non_font_unknown_algorithm_and_unsafe_encryption_metadata(self):
         for descriptor in (
                 encryption(uri="OPS/chapter.xhtml"), encryption(uri="OPS/figure.png"),
