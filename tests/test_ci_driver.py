@@ -24,7 +24,7 @@ class CIDriverTests(unittest.TestCase):
             call(sys.executable, "-m", "pip", "install", "--only-binary=:all:", "-r", "requirements-delivery.txt"),
             call("npm-test", "install", "--ignore-scripts", "--no-audit", "--no-fund",
                  cwd=ci.ROOT / "delivery_renderer"),
-            call(sys.executable, "-m", "compileall", "-q", "app.py", "heavy.py", "companions.py", "epub_inventory.py", "epub_alignment.py", "epub_assets.py", "epub_timing.py", "epub_enrichment.py", "epub_delivery.py", "epub_raster_worker.py", "epub_vector.py",
+            call(sys.executable, "-m", "compileall", "-q", "app.py", "heavy.py", "companions.py", "epub_inventory.py", "epub_alignment.py", "epub_assets.py", "epub_timing.py", "epub_enrichment.py", "epub_delivery.py", "epub_raster_worker.py", "epub_vector.py", "visual_review.py",
                  "ci.py", "test_suite.py", *(str(path.relative_to(ci.ROOT)) for path in ci.test_paths("core"))),
             call(sys.executable, "test_suite.py", "core"),
         ])
