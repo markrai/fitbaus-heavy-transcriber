@@ -11,10 +11,18 @@ A standalone GPU workbench for preparing high-quality audiobook transcripts for 
 
 ```powershell
 .\setup.ps1
-.\.venv\Scripts\python.exe app.py --abs-url http://YOUR_AUDIOBOOKSHELF_HOST:13378 --ssh-host user@server --remote-dir /absolute/path/to/fitbaus-transcriber
+.\run.bat --abs-url http://YOUR_AUDIOBOOKSHELF_HOST:13378 --ssh-host user@server --remote-dir /absolute/path/to/fitbaus-transcriber
 ```
 
-Supply your own SSH host and absolute remote Compose directory via those flags, or set `FITBAUS_SSH_HOST` and `FITBAUS_REMOTE_DIR`. There are no machine-specific defaults. Restart the Python application after pulling updates; static assets are captured at startup so frontend and API versions remain consistent. Use HTTPS when available, or HTTP only on a trusted LAN.
+The root `run.bat` launches the project's virtual environment and forwards all arguments to the application. Use `.\run.bat --help` for options. For repeated local use, configure these user environment variables in PowerShell (replace the example values):
+
+```powershell
+[Environment]::SetEnvironmentVariable("FITBAUS_ABS_URL", "http://YOUR_AUDIOBOOKSHELF_HOST:13378", "User")
+[Environment]::SetEnvironmentVariable("FITBAUS_SSH_HOST", "user@server", "User")
+[Environment]::SetEnvironmentVariable("FITBAUS_REMOTE_DIR", "/absolute/path/to/fitbaus-transcriber", "User")
+```
+
+Open a new terminal and use `.\run.bat` without arguments. Explicit command-line arguments override environment settings, so `.\run.bat --port 8781 --work-dir work-dev` can launch a separate development configuration. Use separate work directories for concurrent instances. Credentials are still entered interactively, not stored in environment variables. There are no machine-specific defaults. Restart the Python application after pulling updates; static assets are captured at startup so frontend and API versions remain consistent. Use HTTPS when available, or HTTP only on a trusted LAN.
 
 At the terminal prompt, choose username and password (default) or an Audiobookshelf API key/access token. The password is exchanged directly with Audiobookshelf and is never sent to the transcriber server's importer. Access and refresh tokens stay in memory; renewable sessions retry a rejected request once using a refreshed access token. Only the current access token is transferred to the importer over SSH stdin. Credentials are not exposed to the browser, persisted, placed in command-line arguments, or sent to the model. If an older Audiobookshelf server does not issue a refresh token, restart the workbench and select the book again if the session expires; existing checkpoints are retained.
 
