@@ -124,7 +124,8 @@ def load_delivery(root, artifact_id):
                 raise ReviewError("Supporting narration bounds disagree")
             source_images[asset] = key
             used.add(key)
-            rows[index] = {**row, "cue_indices": indices}
+            rows[index] = {**row, "cue_indices": indices, "spine_index": origin["spine_index"],
+                           "ebook_word_position": origin["ebook_word_position"]}
         summary = delivery["summary"]
         withheld = len(source["occurrences"]) - len(rows)
         reasons = summary["withheld_reasons"]
@@ -191,6 +192,7 @@ class VisualReview:
             ratings = self.read_ratings(artifact_id, rows)
             self.active = (artifact_id, images, rows, cues, ratings)
             return {"artifact_id": artifact_id, "item_id": identity["item_id"],
+                    "source_id": identity["source_id"], "file_id": identity["file_id"],
                     "summary": summary, "occurrences": [
                         {**{key: row[key] for key in ("occurrence_index", "png_sha256", "earliest_ms", "latest_ms", "method")},
                          "rating": ratings.get(str(index), "unreviewed")}
@@ -217,6 +219,8 @@ class VisualReview:
                 raise ReviewError("Unknown review occurrence")
             indices = rows[index]["cue_indices"]
             return {"occurrence_index": index, "rating": ratings.get(str(index), "unreviewed"),
+                    "spine_index": rows[index]["spine_index"],
+                    "ebook_word_position": rows[index]["ebook_word_position"],
                     "cues": [{**cues[i], "supporting": i in indices}
                              for i in range(max(0, indices[0] - 2), min(len(cues), indices[-1] + 3))]}
 

@@ -14,6 +14,7 @@
 <label for="artifact">Local delivery artifact</label>
 <div class="review-open"><select id="artifact"><option value="">Loading artifacts…</option></select><button id="open" disabled>Open</button></div>
 <p id="error" role="alert"></p><p id="summary" aria-live="polite"></p>
+<div id="source-book" hidden><a id="book-link" class="review-link" target="_blank" rel="noopener noreferrer">Open original book in Audiobookshelf ↗</a><p class="muted">Click Read and place the reader alongside this gallery. Select the matching companion if multiple ebooks are attached. Reading position is independent.</p><p id="source-file" class="muted"></p></div>
 </section>
 <section id="review-panel" hidden>
 <div class="section-header"><h2 id="position">Illustration</h2><span id="counts" class="muted"></span></div>
@@ -21,6 +22,7 @@
 <div class="review-picture"><img id="visual" alt="Normalized original ebook illustration"></div>
 <p id="interval" class="review-time"></p><p id="method" class="muted review-center"></p>
 <div id="narration" class="review-narration" aria-live="polite"></div>
+<p id="ebook-location" class="muted"></p><button id="copy-passage" class="secondary" disabled>Copy supporting narration</button><p id="copy-status" class="muted" role="status"></p>
 <div class="review-classify" aria-label="Classification"><button id="correct" class="secondary" aria-pressed="false">Correct</button><button id="incorrect" class="secondary" aria-pressed="false">Incorrect</button><button id="unreviewed" class="secondary" aria-pressed="false">Unreviewed</button></div>
 <div class="section-header review-navigation"><button id="previous" class="secondary">Previous</button><button id="next" class="secondary">Next</button></div>
 </section>
