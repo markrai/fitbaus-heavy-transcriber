@@ -31,7 +31,56 @@ def epub(package=PACKAGE, container=CONTAINER, extra=()):
     return stream.getvalue()
 
 
+FONT_PACKAGE = PACKAGE.replace(b"</manifest>", b'<item id="font" href="fonts/Text.otf" media-type="application/vnd.ms-opentype"/></manifest>')
+
+
+def encryption(uri="OPS/fonts/Text.otf", algorithm="http://www.idpf.org/2008/embedding", extra=""):
+    return (f'<encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container" '
+            f'xmlns:enc="http://www.w3.org/2001/04/xmlenc#"><enc:EncryptedData>'
+            f'<enc:EncryptionMethod Algorithm="{algorithm}"/><enc:CipherData>'
+            f'<enc:CipherReference URI="{uri}"/></enc:CipherData></enc:EncryptedData>'
+            f'{extra}</encryption>').encode("utf-8")
+
+
 class InventoryTests(unittest.TestCase):
+    def test_font_only_obfuscation_is_ignored_without_reading_font(self):
+        for algorithm in ("http://www.idpf.org/2008/embedding", "http://ns.adobe.com/pdf/enc#RC"):
+            data = epub(FONT_PACKAGE, extra=(("OPS/fonts/Text.otf", b"opaque font data"),
+                                             ("META-INF/encryption.xml", encryption(algorithm=algorithm))))
+            original = zipfile.ZipFile.read
+
+            def read(archive, member, *args, **kwargs):
+                self.assertNotEqual(getattr(member, "filename", member), "OPS/fonts/Text.otf")
+                return original(archive, member, *args, **kwargs)
+
+            with self.subTest(algorithm=algorithm), patch.object(zipfile.ZipFile, "read", read):
+                result = inspect_epub(io.BytesIO(data), include_resources=True)
+            self.assertEqual(result["ignored_obfuscated_font_count"], 1)
+            self.assertNotIn("OPS/fonts/Text.otf", result["resources"])
+            self.assertEqual(result["image_count"], 1)
+
+    def test_reject_non_font_unknown_algorithm_and_unsafe_encryption_metadata(self):
+        for descriptor in (
+                encryption(uri="OPS/chapter.xhtml"), encryption(uri="OPS/figure.png"),
+                encryption(uri="OPS/unknown.otf"), encryption(uri="https://example.test/font.otf"),
+                encryption(uri="../OPS/fonts/Text.otf"),
+                encryption(algorithm="http://www.w3.org/2001/04/xmlenc#aes128-cbc"),
+                encryption(extra="<enc:EncryptedKey/>"),
+                encryption(extra="<enc:EncryptedData/>"),
+                encryption().replace(b"<enc:CipherReference", b"<enc:CipherReference xml:base='other/'"),
+                encryption().replace(b"OPS/fonts/Text.otf", b"OPS/fonts/Text.otf#fragment")):
+            with self.subTest(descriptor=descriptor), self.assertRaises(EpubError):
+                inspect_epub(io.BytesIO(epub(FONT_PACKAGE, extra=(
+                    ("OPS/fonts/Text.otf", b"opaque font"),
+                    ("META-INF/encryption.xml", descriptor)))))
+
+    def test_font_media_type_cannot_disguise_image(self):
+        package = FONT_PACKAGE.replace(b"image/png", b"font/otf")
+        with self.assertRaisesRegex(EpubError, "non-font"):
+            inspect_epub(io.BytesIO(epub(package, extra=(
+                ("OPS/fonts/Text.otf", b"opaque font"),
+                ("META-INF/encryption.xml", encryption(uri="OPS/figure.png"))))))
+
     def test_inventory_and_provenance(self):
         data = epub()
         result = inspect_epub(io.BytesIO(data))

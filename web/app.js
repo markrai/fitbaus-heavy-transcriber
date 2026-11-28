@@ -295,6 +295,8 @@ async function discoverSelected() {
                             detail.textContent = "EPUB " + inventory.version + " · " + inventory.spine_count +
                                 " reading-order entries · " + inventory.xhtml_count + " XHTML resources · " +
                                 inventory.image_count + " images · Edition not verified";
+                            if (inventory.ignored_obfuscated_font_count) detail.textContent += " · " +
+                                inventory.ignored_obfuscated_font_count + " obfuscated fonts ignored";
                             if (inventory.title) detail.textContent += " · " + inventory.title;
                         } catch (error) {
                             if (request === companionRequest) detail.textContent = error.message;

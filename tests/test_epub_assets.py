@@ -11,7 +11,8 @@ from app import Workbench
 from epub_assets import AssetError, MATH, extract_assets
 from epub_inventory import inspect_epub
 from heavy import Library, PROFILE_PREFIX
-from test_epub_inventory import CONTAINER, PACKAGE
+from test_epub_inventory import CONTAINER, PACKAGE, FONT_PACKAGE, encryption
+from epub_alignment import read_sections
 
 
 PNG = b"\x89PNG\r\n\x1a\noriginal-image-data"
@@ -31,6 +32,18 @@ def book(body, image=PNG, package=PACKAGE, extra=()):
 
 
 class VisualTests(unittest.TestCase):
+    def test_font_obfuscation_does_not_block_text_or_original_images(self):
+        extra = (("OPS/fonts/Text.otf", b"opaque font"),
+                 ("META-INF/encryption.xml", encryption()))
+        stream = book("<p>Readable narration text</p><img src='figure.png'/>",
+                      package=FONT_PACKAGE, extra=extra)
+        inventory, sections = read_sections(stream)
+        self.assertEqual(inventory["ignored_obfuscated_font_count"], 1)
+        self.assertEqual(sections[0].words, ("readable", "narration", "text"))
+        result = extract_assets(stream)
+        self.assertEqual(result["raster_count"], 1)
+        self.assertEqual(result["assets"][0]["payload"], PNG)
+
     def test_original_bytes_deduplicate_and_preserve_occurrences(self):
         result = extract_assets(book("<figure><img src='figure.png'/><img src='figure.png'/>"
                                      "<figcaption>Illustration</figcaption></figure>" + MATHML + SVG))
