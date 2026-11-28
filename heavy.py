@@ -75,13 +75,15 @@ class TranscriberServer:
                               token.encode("ascii") + b"\n" + raw, timeout=300)
         except (RuntimeError, OSError, subprocess.TimeoutExpired, ValueError):
             raise WorkbenchError("Visual staging failed; check receiver version, source access, matching transcript and storage, then retry") from None
+        parent = ["fitbaus-background-v1", identity["source_id"], identity["item_id"],
+                  identity["audio_revision"], identity["profile"], 0, identity["duration_ms"]]
+        expected_job = hashlib.sha256(json.dumps(parent, separators=(",", ":")).encode("ascii")).hexdigest()
         if (not isinstance(value, dict) or value.get("state") != "staged"
                 or value.get("candidate_id") != artifact_id
                 or value.get("audio_revision") != identity["audio_revision"]
                 or type(value.get("candidate_count")) is not int or value["candidate_count"] != count
                 or type(value.get("reused")) is not bool or value.get("playback_qualified") is not False
-                or not isinstance(value.get("job_id"), str)
-                or not re.fullmatch(r"[0-9a-f]{64}", value["job_id"])):
+                or value.get("job_id") != expected_job):
             raise WorkbenchError("Invalid visual staging acknowledgement; retry to confirm")
         return {key: value[key] for key in ("state", "candidate_id", "job_id", "audio_revision",
                                            "candidate_count", "reused", "playback_qualified")}

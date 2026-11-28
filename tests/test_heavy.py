@@ -80,8 +80,11 @@ class HeavyTest(unittest.TestCase):
         server = TranscriberServer("server", "/srv/transcriber")
         raw = b'{"candidate":1}'
         key = hashlib.sha256(raw).hexdigest()
-        identity = {"audio_revision": "a" * 64}
-        ack = {"state": "staged", "candidate_id": key, "job_id": "b" * 64,
+        identity = {"source_id": "home", "item_id": "book", "audio_revision": "a" * 64,
+                    "profile": PROFILE_PREFIX + "auto", "duration_ms": 301000}
+        parent = ["fitbaus-background-v1", "home", "book", "a" * 64, identity["profile"], 0, 301000]
+        job_id = hashlib.sha256(json.dumps(parent, separators=(",", ":")).encode("ascii")).hexdigest()
+        ack = {"state": "staged", "candidate_id": key, "job_id": job_id,
                "audio_revision": identity["audio_revision"], "candidate_count": 454,
                "reused": False, "playback_qualified": False}
         with patch.object(server, "call", return_value=ack) as call:
@@ -90,7 +93,7 @@ class HeavyTest(unittest.TestCase):
                                          b"secret\n" + raw, timeout=300)
             with self.assertRaises(WorkbenchError):
                 server.stage_visuals("secret", key, raw + b" ", identity, 454)
-            for field, invalid in (("candidate_id", "c" * 64), ("candidate_count", 1),
+            for field, invalid in (("candidate_id", "c" * 64), ("job_id", "b" * 64), ("candidate_count", 1),
                                    ("playback_qualified", True), ("reused", 0), ("audio_revision", "wrong")):
                 call.return_value = {**ack, field: invalid}
                 with self.assertRaisesRegex(WorkbenchError, "acknowledgement"):
