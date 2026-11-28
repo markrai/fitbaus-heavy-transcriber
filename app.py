@@ -115,7 +115,7 @@ class Workbench:
     def enrichment_error(error):
         if isinstance(error, SourceError):
             return "Audiobookshelf: " + error.code
-        if isinstance(error, (CompanionError, EpubError, EnrichmentError, DeliveryError)):
+        if isinstance(error, (CompanionError, EpubError, AlignmentError, EnrichmentError, DeliveryError)):
             return str(error)
         return "Unexpected enrichment failure (" + type(error).__name__ + ")"
 
@@ -275,7 +275,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError()
                 self.server.workbench.start(value["ids"], value.get("include_ebook", True))
                 self.json({"accepted": True}, 202)
-        except (EpubError, CompanionError, EnrichmentError, DeliveryError) as error:
+        except (EpubError, CompanionError, AlignmentError, EnrichmentError, DeliveryError) as error:
             print("EPUB operation rejected: " + str(error), flush=True)
             self.json({"error": str(error)}, 422)
         except WorkbenchBusyError as error:
