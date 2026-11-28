@@ -19,12 +19,25 @@ class AutomaticEnrichmentTests(unittest.TestCase):
             with patch.object(library, "companions", return_value=discover(item(), "book")), \
                     patch("app.process_book", side_effect=lambda *args: args[-1]("Imported", 1, 1)), \
                     patch("app.prepare_enrichment", return_value={"artifact_id": "a" * 64}) as prepare, \
-                    patch("app.prepare_delivery", return_value={"artifact_id": "b" * 64}) as delivery:
+                    patch("app.prepare_delivery", return_value={"artifact_id": "b" * 64, "candidate_count": 1}) as delivery:
                 bench.run(["book"])
                 prepare.assert_called_once_with(library, bench.profile, "book", "42", bench.root)
                 delivery.assert_called_once_with(bench.root, "a" * 64)
             self.assertEqual(bench.jobs["book"]["state"], "Imported")
             self.assertEqual(bench.jobs["book"]["enrichment_state"], "Prepared locally")
+
+    def test_zero_delivery_candidates_are_not_reported_as_successful_enrichment(self):
+        library = Library("https://example.test", "home", "token")
+        with tempfile.TemporaryDirectory() as directory, patch("app.GpuEngine"):
+            bench = Workbench(library, None, PROFILE_PREFIX + "auto", Path(directory))
+            bench.jobs["book"] = {"state": "Queued"}
+            with patch.object(library, "companions", return_value=discover(item(), "book")), \
+                    patch("app.process_book", side_effect=lambda *args: args[-1]("Imported", 1, 1)), \
+                    patch("app.prepare_enrichment", return_value={"artifact_id": "a" * 64}), \
+                    patch("app.prepare_delivery", return_value={"artifact_id": "b" * 64, "candidate_count": 0}):
+                bench.run(["book"])
+            self.assertEqual(bench.jobs["book"]["state"], "Imported")
+            self.assertEqual(bench.jobs["book"]["enrichment_state"], "No synchronized visuals")
 
     def test_discovery_failure_does_not_block_audio_and_opt_out_skips_discovery(self):
         library = Library("https://example.test", "home", "token")

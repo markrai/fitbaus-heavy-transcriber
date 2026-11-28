@@ -80,6 +80,16 @@ class TimingTests(unittest.TestCase):
         self.assertEqual(result["timed_count"], 0)
         self.assertEqual(result["untimed_reasons"], {"missing_two_sided_anchor": 1})
 
+    def test_outlier_recovery_preserves_adjacent_timing_evidence(self):
+        passages = [" ".join(f"word{index}token{token}" for token in range(10))
+                    for index in range(6)]
+        body = "".join("<p>" + passage + "</p>" + (MATHML if index == 2 else "")
+                       for index, passage in enumerate(passages))
+        result = preview_timing(book(body), [window(passages[5], *passages[1:5], passages[0])])
+        self.assertEqual(result["matched_cue_count"], 4)
+        self.assertEqual(result["timed_count"], 1)
+        self.assertEqual(result["occurrences"][0]["evidence"]["cue_indices"], [2, 3])
+
     def test_repeated_assets_keep_independent_evidence(self):
         body = "<p>" + A + "</p>" + MATHML + "<p>" + B + "</p>" + MATHML
         result = preview_timing(book(body), [window(A, B)])

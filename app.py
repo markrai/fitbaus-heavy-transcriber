@@ -130,7 +130,7 @@ class Workbench:
                     self.enrichment_update(item, "Checking companion ebook")
                     try:
                         candidate = choose_epub(self.library.companions(item))
-                        self.enrichment_update(item, "Waiting for narration" if candidate else "No supported EPUB")
+                        self.enrichment_update(item, "Enrichment begins after transcription" if candidate else "No supported EPUB")
                     except Exception as error:
                         self.enrichment_update(item, "Failed", enrichment_error=self.enrichment_error(error))
                 try:
@@ -161,7 +161,8 @@ class Workbench:
                         artifact = prepare_enrichment(self.library, self.profile, item, candidate.file_id, self.root)
                         self.enrichment_update(item, "Rendering visuals", enrichment_artifact=artifact)
                         delivery = prepare_delivery(self.root, artifact["artifact_id"])
-                        self.enrichment_update(item, "Prepared locally", delivery_candidate=delivery)
+                        state = "Prepared locally" if delivery["candidate_count"] else "No synchronized visuals"
+                        self.enrichment_update(item, state, delivery_candidate=delivery)
                     except Exception as error:
                         message = self.enrichment_error(error)
                         self.enrichment_update(item, "Failed", enrichment_error=message)
