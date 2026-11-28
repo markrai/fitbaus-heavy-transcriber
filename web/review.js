@@ -7,6 +7,7 @@ let page = 0;
 let busy = false;
 let detailVersion = 0;
 let detailReady = false;
+let supportingPassage = "";
 
 async function request(route, body) {
     const response = await fetch("/api/review/" + route, {
@@ -42,6 +43,7 @@ function updateControls() {
     $("previous").disabled = busy || selected <= 0;
     $("next").disabled = busy || selected < 0 || selected >= rows.length - 1;
     $("filter").disabled = busy;
+    $("copy-passage").disabled = busy || !detailReady || !supportingPassage;
     for (const state of ["correct", "incorrect", "unreviewed"]) {
         $(state).disabled = busy || !detailReady || !row;
         $(state).setAttribute("aria-pressed", String(row?.rating === state));
@@ -84,6 +86,9 @@ async function select(index) {
     const version = ++detailVersion;
     selected = index;
     detailReady = false;
+    supportingPassage = "";
+    $("copy-status").textContent = "";
+    $("ebook-location").textContent = "";
     const row = rows[index];
     $("position").textContent = "Illustration " + (index + 1) + " of " + rows.length;
     $("visual").src = imageURL(row);
@@ -108,6 +113,9 @@ async function select(index) {
             fragment.append(paragraph);
         }
         $("narration").replaceChildren(fragment);
+        supportingPassage = detail.cues.filter(cue => cue.supporting).map(cue => cue.text).join(" ");
+        $("ebook-location").textContent = "EPUB reading-order entry " + (detail.spine_index + 1) +
+            " · Word offset " + detail.ebook_word_position + " (not a printed page number)";
         detailReady = true;
         updateControls();
     } catch (failure) {
@@ -124,6 +132,8 @@ async function openArtifact() {
     detailVersion++;
     detailReady = false;
     error("");
+    $("source-book").hidden = true;
+    $("book-link").removeAttribute("href");
     $("review-panel").hidden = true;
     $("review-grid").hidden = true;
     $("visual").removeAttribute("src");
@@ -140,6 +150,11 @@ async function openArtifact() {
         $("summary").textContent = (result.title || "Item " + result.item_id) + " · " +
             rows.length + " timed occurrences · " + result.summary.unique_png_count +
             " PNGs · " + result.summary.withheld_count + " withheld";
+        if (result.book_url) {
+            $("book-link").href = result.book_url;
+            $("source-file").textContent = "Reviewed companion file ID: " + result.file_id;
+            $("source-book").hidden = false;
+        }
         $("review-panel").hidden = !rows.length;
         $("review-grid").hidden = !rows.length;
     } catch (failure) {
@@ -194,6 +209,16 @@ async function init() {
     }
 }
 
+$("copy-passage").addEventListener("click", async () => {
+    if (!detailReady || !supportingPassage) return;
+    const version = detailVersion;
+    try {
+        await navigator.clipboard.writeText(supportingPassage);
+        if (version === detailVersion) $("copy-status").textContent = "Copied. Use the phrase to locate the passage in your reader.";
+    } catch {
+        if (version === detailVersion) $("copy-status").textContent = "Clipboard unavailable; select and copy the highlighted narration.";
+    }
+});
 $("open").addEventListener("click", openArtifact);
 $("artifact").addEventListener("change", updateControls);
 $("previous").addEventListener("click", () => select(selected - 1));

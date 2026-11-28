@@ -12,7 +12,7 @@ from app import Handler, Workbench, WorkbenchHTTPServer, load_static_assets
 from epub_delivery import prepare_delivery
 from epub_enrichment import canonical, prepare_artifact
 from epub_timing import collect_timing
-from heavy import atomic_json, checkpoint_directory
+from heavy import Library, atomic_json, checkpoint_directory
 from test_epub_alignment import A, B
 from test_epub_assets import book
 from test_epub_delivery import image_bytes
@@ -55,6 +55,8 @@ class VisualReviewTests(unittest.TestCase):
         detail = self.review.detail(self.artifact_id, rows[0]["occurrence_index"])
         self.assertEqual([cue["text"] for cue in detail["cues"]], [A, B])
         self.assertTrue(all(cue["supporting"] for cue in detail["cues"]))
+        self.assertEqual(detail["spine_index"], 0)
+        self.assertIsInstance(detail["ebook_word_position"], int)
         original = self.path.read_bytes()
         self.review.rate(self.artifact_id, 0, "correct")
         self.review.rate(self.artifact_id, 1, "incorrect")
@@ -104,7 +106,8 @@ class VisualReviewTests(unittest.TestCase):
         with WorkbenchHTTPServer(("127.0.0.1", 0), Handler) as server, patch("app.GpuEngine"):
             server.host = "127.0.0.1:" + str(server.server_port)
             server.static_assets = load_static_assets()
-            server.workbench = Workbench(None, None, PROFILE, self.root)
+            server.workbench = Workbench(Library("https://example.test/audiobookshelf", "home", "token"),
+                                         None, PROFILE, self.root)
             server.workbench.catalog["book"] = {"title": "Test Book"}
             thread = threading.Thread(target=server.serve_forever)
             thread.start()
@@ -126,6 +129,14 @@ class VisualReviewTests(unittest.TestCase):
                 failure.exception.close()
                 result = post("open", {"artifact_id": self.artifact_id})
                 self.assertEqual(result["title"], "Test Book")
+                self.assertEqual(result["book_url"], "https://example.test/audiobookshelf/item/book")
+                self.assertEqual(result["file_id"], "42")
+                self.assertNotIn("source_id", result)
+                self.assertNotIn("token", json.dumps(result))
+                server.workbench.library = Library("https://other.test", "other", "token")
+                other = post("open", {"artifact_id": self.artifact_id})
+                self.assertIsNone(other["book_url"])
+                self.assertIsNone(other["title"])
                 key = result["occurrences"][0]["png_sha256"]
                 with urlopen(base + "/api/review/image/" + self.artifact_id + "/" + key, timeout=10) as response:
                     self.assertEqual(response.headers.get_content_type(), "image/png")

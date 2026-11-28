@@ -91,7 +91,10 @@ class Workbench:
         result = self.review.open(artifact_id)
         with self.lock:
             title = self.catalog.get(result["item_id"], {}).get("title")
-        return {**result, "title": title}
+        config = self.library.source.config
+        source_id = result.pop("source_id")
+        book_url = config.base_url + "/item/" + result["item_id"] if config.source_id == source_id else None
+        return {**result, "title": title if book_url else None, "book_url": book_url}
 
     def cover(self, item):
         with self.lock:
