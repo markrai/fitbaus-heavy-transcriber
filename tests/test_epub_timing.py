@@ -72,8 +72,8 @@ class TimingTests(unittest.TestCase):
         self.assertEqual(result["timed_count"], 0)
         self.assertEqual(result["untimed_reasons"], {"missing_two_sided_anchor": 1})
         extra = "these unique words establish one more reliable passage"
-        body += "<p>" + extra + "</p>"
-        result = preview_timing(book(body), [window(A, C, B, extra)])
+        body = "<p>" + C + "</p><p>" + extra + "</p><p>" + A + "</p>" + MATHML + "<p>" + B + "</p>"
+        result = preview_timing(book(body), [window(extra, A, C, B)])
         self.assertEqual(result["untimed_reasons"], {"conflicting_gap_cues": 1})
 
     def test_wide_interval_and_reversed_anchors_abstain(self):
