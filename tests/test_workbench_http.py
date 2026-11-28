@@ -14,6 +14,29 @@ from epub_inventory import EpubError
 
 
 class WorkbenchHTTPTests(unittest.TestCase):
+    def test_launch_environment_defaults_and_cli_override(self):
+        environment = {"FITBAUS_ABS_URL": "https://example.test",
+                       "FITBAUS_SSH_HOST": "server", "FITBAUS_REMOTE_DIR": "/srv/transcriber"}
+        for arguments, expected in (([], ("https://example.test", "server", "/srv/transcriber")),
+                                    (["--abs-url", "https://other.test", "--ssh-host", "other",
+                                      "--remote-dir", "/srv/other"],
+                                     ("https://other.test", "other", "/srv/other"))):
+            with self.subTest(arguments=arguments), patch.dict("os.environ", environment, clear=True), \
+                    patch("sys.argv", ["app.py", *arguments]), patch("app.require_ffmpeg"), \
+                    patch("app.TranscriberServer") as destination, \
+                    patch("app.authenticate", side_effect=EOFError) as auth:
+                destination.return_value.configuration.return_value = {"source_id": "home"}
+                self.assertEqual(main(), 1)
+                destination.assert_called_once_with(expected[1], expected[2])
+                auth.assert_called_once_with(expected[0], "home")
+
+    def test_missing_abs_url_requires_explicit_configuration(self):
+        with patch.dict("os.environ", {}, clear=True), patch("sys.argv", ["app.py"]), \
+                contextlib.redirect_stderr(io.StringIO()) as output, self.assertRaises(SystemExit) as exit:
+            main()
+        self.assertEqual(exit.exception.code, 2)
+        self.assertIn("Configure --abs-url or FITBAUS_ABS_URL", output.getvalue())
+
     def test_missing_destination_requires_explicit_configuration(self):
         with patch.dict("os.environ", {}, clear=True), \
                 patch("sys.argv", ["app.py", "--abs-url", "https://example.test"]), \

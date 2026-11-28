@@ -316,7 +316,8 @@ def authenticate(address, source_id):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--abs-url", required=True)
+    parser.add_argument("--abs-url", default=os.environ.get("FITBAUS_ABS_URL"),
+                        help="Audiobookshelf base URL (or FITBAUS_ABS_URL)")
     parser.add_argument("--ssh-host", default=os.environ.get("FITBAUS_SSH_HOST"),
                         help="SSH host or alias (or FITBAUS_SSH_HOST)")
     parser.add_argument("--remote-dir", default=os.environ.get("FITBAUS_REMOTE_DIR"),
@@ -324,6 +325,8 @@ def main():
     parser.add_argument("--port", type=int, default=8780)
     parser.add_argument("--work-dir", type=Path, default=ROOT / "work")
     args = parser.parse_args()
+    if not args.abs_url:
+        parser.error("Configure --abs-url or FITBAUS_ABS_URL")
     if not args.ssh_host or not args.remote_dir:
         parser.error("Configure --ssh-host and --remote-dir, or their FITBAUS environment variables")
     if not 1 <= args.port <= 65535:
