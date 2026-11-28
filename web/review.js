@@ -137,8 +137,9 @@ async function openArtifact() {
         selected = -1;
         page = 0;
         $("filter").value = "all";
-        $("summary").textContent = rows.length + " timed occurrences · " + result.summary.unique_png_count +
-            " PNGs · " + result.summary.withheld_count + " withheld · Item " + result.item_id;
+        $("summary").textContent = (result.title || "Item " + result.item_id) + " · " +
+            rows.length + " timed occurrences · " + result.summary.unique_png_count +
+            " PNGs · " + result.summary.withheld_count + " withheld";
         $("review-panel").hidden = !rows.length;
         $("review-grid").hidden = !rows.length;
     } catch (failure) {

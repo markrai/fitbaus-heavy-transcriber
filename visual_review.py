@@ -1,5 +1,4 @@
 import base64
-from collections import Counter
 import hashlib
 import json
 from pathlib import Path
@@ -178,7 +177,8 @@ class VisualReview:
                     or not isinstance(value["ratings"], dict)):
                 raise ValueError()
             ratings = value["ratings"]
-            if any(key not in {str(index) for index in rows} or state not in STATES[:2]
+            indices = {str(index) for index in rows}
+            if any(key not in indices or state not in STATES[:2]
                    for key, state in ratings.items()):
                 raise ValueError()
             return ratings

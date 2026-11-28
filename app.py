@@ -87,6 +87,12 @@ class Workbench:
             with self.lock:
                 self.inspecting_epub = False
 
+    def review_open(self, artifact_id):
+        result = self.review.open(artifact_id)
+        with self.lock:
+            title = self.catalog.get(result["item_id"], {}).get("title")
+        return {**result, "title": title}
+
     def cover(self, item):
         with self.lock:
             if item not in self.catalog:
@@ -277,7 +283,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path in review_routes:
                 review = self.server.workbench.review
                 actions = {"/api/review/list": (review.list, ()),
-                           "/api/review/open": (review.open, ("artifact_id",)),
+                           "/api/review/open": (self.server.workbench.review_open, ("artifact_id",)),
                            "/api/review/detail": (review.detail, ("artifact_id", "index")),
                            "/api/review/rate": (review.rate, ("artifact_id", "index", "state"))}
                 action, keys = actions[self.path]
