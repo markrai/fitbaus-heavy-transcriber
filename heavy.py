@@ -64,6 +64,30 @@ class TranscriberServer:
             raise ValueError("Invalid import acknowledgement")
         return value
 
+    def stage_visuals(self, token, artifact_id, raw, identity, count):
+        if (not valid_bearer(token) or not isinstance(artifact_id, str)
+                or not re.fullmatch(r"[0-9a-f]{64}", artifact_id)
+                or not isinstance(raw, bytes) or not 0 < len(raw) <= MAX_BUNDLE
+                or hashlib.sha256(raw).hexdigest() != artifact_id):
+            raise WorkbenchError("Invalid visual transfer input")
+        try:
+            value = self.call("python -m transcriber stage-visuals --token-stdin --candidate-id " + artifact_id,
+                              token.encode("ascii") + b"\n" + raw, timeout=300)
+        except (RuntimeError, OSError, subprocess.TimeoutExpired, ValueError):
+            raise WorkbenchError("Visual staging failed; check receiver version, source access, matching transcript and storage, then retry") from None
+        parent = ["fitbaus-background-v1", identity["source_id"], identity["item_id"],
+                  identity["audio_revision"], identity["profile"], 0, identity["duration_ms"]]
+        expected_job = hashlib.sha256(json.dumps(parent, separators=(",", ":")).encode("ascii")).hexdigest()
+        if (not isinstance(value, dict) or value.get("state") != "staged"
+                or value.get("candidate_id") != artifact_id
+                or value.get("audio_revision") != identity["audio_revision"]
+                or type(value.get("candidate_count")) is not int or value["candidate_count"] != count
+                or type(value.get("reused")) is not bool or value.get("playback_qualified") is not False
+                or value.get("job_id") != expected_job):
+            raise WorkbenchError("Invalid visual staging acknowledgement; retry to confirm")
+        return {key: value[key] for key in ("state", "candidate_id", "job_id", "audio_revision",
+                                           "candidate_count", "reused", "playback_qualified")}
+
 
 class Library:
     def __init__(self, address, source_id, token, refresh=None):

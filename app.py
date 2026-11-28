@@ -16,7 +16,7 @@ from epub_inventory import EpubError
 from epub_enrichment import EnrichmentError
 from epub_delivery import DeliveryError, prepare_delivery
 from companions import CompanionError, choose_epub
-from visual_review import VisualReview, ReviewError
+from visual_review import VisualReview, ReviewError, stage_retained_delivery
 
 
 class WorkbenchSelectionError(ValueError):
@@ -96,6 +96,17 @@ class Workbench:
         book_url = config.base_url + "/item/" + result["item_id"] if config.source_id == source_id else None
         return {**result, "title": title if book_url else None, "book_url": book_url}
 
+    def stage_visuals(self, artifact_id):
+        with self.lock:
+            if self.running or self.inspecting_epub:
+                raise WorkbenchBusyError("Workbench is busy; wait for the current operation")
+            self.inspecting_epub = True
+        try:
+            return stage_retained_delivery(self.root, self.library, self.server, self.profile, artifact_id)
+        finally:
+            with self.lock:
+                self.inspecting_epub = False
+
     def cover(self, item):
         with self.lock:
             if item not in self.catalog:
@@ -126,7 +137,7 @@ class Workbench:
     def enrichment_error(error):
         if isinstance(error, SourceError):
             return "Audiobookshelf: " + error.code
-        if isinstance(error, (CompanionError, EpubError, AlignmentError, EnrichmentError, DeliveryError)):
+        if isinstance(error, (CompanionError, EpubError, AlignmentError, EnrichmentError, DeliveryError, ReviewError, WorkbenchError)):
             return str(error)
         return "Unexpected enrichment failure (" + type(error).__name__ + ")"
 
@@ -174,6 +185,14 @@ class Workbench:
                         delivery = prepare_delivery(self.root, artifact["artifact_id"])
                         state = "Prepared locally" if delivery["candidate_count"] else "No synchronized visuals"
                         self.enrichment_update(item, state, delivery_candidate=delivery)
+                        if delivery["candidate_count"]:
+                            self.enrichment_update(item, "Staging visuals")
+                            try:
+                                staged = stage_retained_delivery(self.root, self.library, self.server, self.profile,
+                                                                 delivery["artifact_id"], expected_item=item)
+                                self.enrichment_update(item, "Staged on server", visual_stage=staged)
+                            except Exception as error:
+                                self.enrichment_update(item, "Visual staging failed", enrichment_error=self.enrichment_error(error))
                     except Exception as error:
                         message = self.enrichment_error(error)
                         self.enrichment_update(item, "Failed", enrichment_error=message)
@@ -273,7 +292,7 @@ class Handler(BaseHTTPRequestHandler):
         if (not self.valid_host() or self.headers.get_all("Origin") != ["http://" + self.server.host]
                 or self.headers.get_content_type() != "application/json"):
             return self.json({"error": "Request rejected"}, 403)
-        review_routes = ("/api/review/list", "/api/review/open", "/api/review/detail", "/api/review/rate")
+        review_routes = ("/api/review/list", "/api/review/open", "/api/review/detail", "/api/review/rate", "/api/review/stage")
         if self.path not in (*review_routes, "/api/start", "/api/epub-inventory", "/api/epub-alignment", "/api/epub-assets", "/api/epub-timing", "/api/epub-enrichment"):
             return self.json({"error": "Not found"}, 404)
         try:
@@ -288,7 +307,8 @@ class Handler(BaseHTTPRequestHandler):
                 actions = {"/api/review/list": (review.list, ()),
                            "/api/review/open": (self.server.workbench.review_open, ("artifact_id",)),
                            "/api/review/detail": (review.detail, ("artifact_id", "index")),
-                           "/api/review/rate": (review.rate, ("artifact_id", "index", "state"))}
+                           "/api/review/rate": (review.rate, ("artifact_id", "index", "state")),
+                           "/api/review/stage": (self.server.workbench.stage_visuals, ("artifact_id",))}
                 action, keys = actions[self.path]
                 if set(value) != set(keys):
                     raise ReviewError("Invalid review request")
@@ -310,6 +330,8 @@ class Handler(BaseHTTPRequestHandler):
         except (EpubError, CompanionError, AlignmentError, EnrichmentError, DeliveryError, ReviewError) as error:
             print("EPUB operation rejected: " + str(error), flush=True)
             self.json({"error": str(error)}, 422)
+        except WorkbenchError as error:
+            self.json({"error": str(error)}, 502)
         except WorkbenchBusyError as error:
             self.json({"error": str(error)}, 409)
         except WorkbenchSelectionError as error:

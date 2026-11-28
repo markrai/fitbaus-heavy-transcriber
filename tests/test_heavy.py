@@ -1,4 +1,5 @@
 import json
+import hashlib
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -74,6 +75,33 @@ class HeavyTest(unittest.TestCase):
             token, raw = payload.split(b"\n", 1)
             self.assertEqual(token, b"secret")
             self.assertEqual(json.loads(raw), bundle)
+
+    def test_stage_visuals_preserves_bytes_and_validates_acknowledgement(self):
+        server = TranscriberServer("server", "/srv/transcriber")
+        raw = b'{"candidate":1}'
+        key = hashlib.sha256(raw).hexdigest()
+        identity = {"source_id": "home", "item_id": "book", "audio_revision": "a" * 64,
+                    "profile": PROFILE_PREFIX + "auto", "duration_ms": 301000}
+        parent = ["fitbaus-background-v1", "home", "book", "a" * 64, identity["profile"], 0, 301000]
+        job_id = hashlib.sha256(json.dumps(parent, separators=(",", ":")).encode("ascii")).hexdigest()
+        ack = {"state": "staged", "candidate_id": key, "job_id": job_id,
+               "audio_revision": identity["audio_revision"], "candidate_count": 454,
+               "reused": False, "playback_qualified": False}
+        with patch.object(server, "call", return_value=ack) as call:
+            self.assertEqual(server.stage_visuals("secret", key, raw, identity, 454), ack)
+            call.assert_called_once_with("python -m transcriber stage-visuals --token-stdin --candidate-id " + key,
+                                         b"secret\n" + raw, timeout=300)
+            with self.assertRaises(WorkbenchError):
+                server.stage_visuals("secret", key, raw + b" ", identity, 454)
+            for field, invalid in (("candidate_id", "c" * 64), ("job_id", "b" * 64), ("candidate_count", 1),
+                                   ("playback_qualified", True), ("reused", 0), ("audio_revision", "wrong")):
+                call.return_value = {**ack, field: invalid}
+                with self.assertRaisesRegex(WorkbenchError, "acknowledgement"):
+                    server.stage_visuals("secret", key, raw, identity, 454)
+            call.side_effect = RuntimeError("secret")
+            with self.assertRaisesRegex(WorkbenchError, "Visual staging failed") as failure:
+                server.stage_visuals("secret", key, raw, identity, 454)
+            self.assertNotIn("secret", str(failure.exception))
 
     @patch("heavy.shutil.which", return_value=None)
     def test_missing_ffmpeg_fails_before_fetching_audio(self, which):

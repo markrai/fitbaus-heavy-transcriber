@@ -65,9 +65,17 @@ def load_cues(root, provenance):
     return cues
 
 
-def load_delivery(root, artifact_id):
+def read_delivery_bytes(root, artifact_id):
     require_digest(artifact_id)
-    raw = read_bounded(root / "delivery" / (artifact_id + ".json"), MAX_ARTIFACT_BYTES)
+    return read_bounded(root / "delivery" / (artifact_id + ".json"), MAX_ARTIFACT_BYTES)
+
+
+def load_delivery(root, artifact_id, *, raw=None):
+    require_digest(artifact_id)
+    if raw is None:
+        raw = read_delivery_bytes(root, artifact_id)
+    if not isinstance(raw, bytes) or not 0 < len(raw) <= MAX_ARTIFACT_BYTES:
+        raise ReviewError("Invalid delivery size")
     if hashlib.sha256(raw).hexdigest() != artifact_id:
         raise ReviewError("Delivery artifact digest mismatch")
     try:
@@ -119,8 +127,8 @@ def load_delivery(root, artifact_id):
             if (any(type(i) is not int or not 0 <= i < len(cues) for i in indices)
                     or cues[indices[0]]["start_ms"] != row["earliest_ms"]
                     or cues[indices[-1]]["end_ms"] != row["latest_ms"]
-                    or any(cues[left]["end_ms"] > cues[right]["start_ms"]
-                           for left, right in zip(indices, indices[1:]))):
+                    or any(cues[i]["end_ms"] > cues[i + 1]["start_ms"]
+                           for i in range(indices[0], indices[-1]))):
                 raise ReviewError("Supporting narration bounds disagree")
             source_images[asset] = key
             used.add(key)
@@ -139,6 +147,26 @@ def load_delivery(root, artifact_id):
         raise
     except (ValueError, TypeError, KeyError, AttributeError, IndexError, OverflowError, RecursionError):
         raise ReviewError("Invalid local delivery or enrichment contract") from None
+
+
+def stage_retained_delivery(root, library, server, profile, artifact_id, *, expected_item=None):
+    raw = read_delivery_bytes(root, artifact_id)
+    identity, summary, _, _, _ = load_delivery(root, artifact_id, raw=raw)
+    if (identity["source_id"] != library.source.config.source_id or identity["profile"] != profile
+            or (expected_item is not None and identity["item_id"] != expected_item)):
+        raise ReviewError("Delivery does not match the configured source, profile or selected book")
+    count = summary["candidate_count"]
+    if not count:
+        raise ReviewError("No synchronized visuals to stage")
+
+    def transfer(token):
+        current = library.source.manifest(identity["item_id"], token)
+        expected = AudioIdentity(identity["source_id"], identity["item_id"], identity["audio_revision"])
+        if current.identity != expected or current.duration_ms != identity["duration_ms"]:
+            raise ReviewError("Audio revision changed; prepare a new delivery artifact")
+        return server.stage_visuals(token, artifact_id, raw, identity, count)
+
+    return library.authorized(transfer)
 
 
 class VisualReview:
