@@ -8,7 +8,8 @@ import re
 import tempfile
 
 from epub_assets import MAX_ASSET_BYTES, MAX_TOTAL_BYTES, MAX_OCCURRENCES, RASTER
-from epub_timing import MAX_INTERVAL_MS, MAX_SIDE_WORDS, MIN_INSIDE_WORDS, POLICY, SCHEMA as TIMING_SCHEMA
+from epub_timing import (MAX_INTERVAL_MS, MAX_SIDE_WORDS, MIN_INSIDE_WORDS, POLICY, LEGACY_POLICY,
+                         GAP_METHOD, MAX_SKIPPED_CUES, SCHEMA as TIMING_SCHEMA)
 
 
 SCHEMA = "fitbaus.epub-enrichment/v1"
@@ -30,7 +31,8 @@ def canonical(value):
 
 
 def build_artifact(result):
-    if (result["schema"] != TIMING_SCHEMA or result["policy"] != POLICY
+    policy = result["policy"]
+    if (result["schema"] != TIMING_SCHEMA or policy not in (LEGACY_POLICY, POLICY)
             or any(result[key] is not False for key in
                    ("edition_verified", "render_qualified", "playback_qualified"))):
         raise EnrichmentError("Unsupported enrichment evidence contract")
@@ -85,7 +87,10 @@ def build_artifact(result):
             continue
         start, end = evidence["earliest_ms"], evidence["latest_ms"]
         method = evidence["method"]
-        if (reason is not None or method not in ("within_exact_cue", "between_adjacent_exact_cues")
+        allowed = ("within_exact_cue", "between_adjacent_exact_cues")
+        if policy == POLICY:
+            allowed += (GAP_METHOD,)
+        if (reason is not None or method not in allowed
                 or type(start) is not int or type(end) is not int
                 or not 0 <= start < end <= identity["duration_ms"] or end - start > MAX_INTERVAL_MS
                 or type(row["ebook_word_position"]) is not int or row["ebook_word_position"] < 0):
@@ -102,7 +107,9 @@ def build_artifact(result):
             left, right = ranges[0]
             valid = min(position - left, right - position) >= MIN_INSIDE_WORDS
         else:
-            valid = (indices[1] == indices[0] + 1
+            distance = indices[1] - indices[0]
+            valid_distance = (2 <= distance <= MAX_SKIPPED_CUES + 1 if method == GAP_METHOD else distance == 1)
+            valid = (valid_distance
                      and 0 <= position - ranges[0][1] <= MAX_SIDE_WORDS
                      and 0 <= ranges[1][0] - position <= MAX_SIDE_WORDS)
         if not valid:
@@ -115,7 +122,7 @@ def build_artifact(result):
                "matched_cue_count": result["matched_cue_count"]}
     if references != asset_ids or any(summary[key] != result[key] for key in summary):
         raise EnrichmentError("Enrichment evidence counts disagree")
-    return {"schema": SCHEMA, "timing_policy": POLICY, "identity": identity,
+    return {"schema": SCHEMA, "timing_policy": policy, "identity": identity,
             "edition_verified": False, "render_qualified": False, "playback_qualified": False,
             "summary": summary, "assets": sorted(assets, key=lambda asset: asset["asset_id"]),
             "occurrences": occurrences}

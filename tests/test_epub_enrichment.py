@@ -8,9 +8,11 @@ from unittest.mock import patch
 
 from app import Workbench
 from epub_enrichment import EnrichmentError, build_artifact, prepare_artifact
+from epub_delivery import read_source
+from epub_timing import LEGACY_POLICY, GAP_METHOD
 from epub_timing import collect_timing
 from heavy import PROFILE_PREFIX, atomic_json, checkpoint_directory, prepare_enrichment
-from test_epub_alignment import A, B, window
+from test_epub_alignment import A, B, C, window
 from test_epub_assets import MATHML, book
 from test_heavy import FakeSource
 from transcriber.contract import AudioIdentity, Cue, TranscriptWindow
@@ -65,6 +67,27 @@ class ArtifactTests(unittest.TestCase):
             mutate(result)
             with self.assertRaises(EnrichmentError):
                 build_artifact(result)
+
+    def test_legacy_artifact_roundtrip_and_gap_policy_validation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            legacy = collected()
+            legacy["policy"] = LEGACY_POLICY
+            stored = prepare_artifact(root, legacy)
+            value, _ = read_source(root, stored["artifact_id"])
+            self.assertEqual(value["timing_policy"], LEGACY_POLICY)
+        result = collected()
+        timing = collect_timing(book("<p>" + A + "</p>" + MATHML + "<p>" + B + "</p>"),
+                                [window(A, C, B)])
+        result.update(timing)
+        self.assertEqual(build_artifact(result)["summary"]["timing_methods"], {GAP_METHOD: 1})
+        result["policy"] = LEGACY_POLICY
+        with self.assertRaises(EnrichmentError):
+            build_artifact(result)
+        result.update(policy=timing["policy"], cue_count=8)
+        result["occurrences"][0]["evidence"]["cue_indices"] = [0, 4]
+        with self.assertRaises(EnrichmentError):
+            build_artifact(result)
 
     def test_limits_corruption_and_failed_write(self):
         with tempfile.TemporaryDirectory() as directory:
