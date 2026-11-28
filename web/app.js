@@ -203,7 +203,7 @@ async function status() {
                 const delivery = job.delivery_candidate;
                 row.append(element("p", delivery.candidate_count + " delivery candidates · " +
                     delivery.withheld_count + " withheld · Delivery ID: " + delivery.artifact_id +
-                    " · Not published", "artifact-detail"));
+                    (job.visual_stage ? " · Staged on server; not playback-qualified" : " · Local candidate; not playback-qualified"), "artifact-detail"));
                 if (delivery.candidate_count) {
                     const link = element("a", "Review visuals", "review-link");
                     link.href = "/review#" + delivery.artifact_id;

@@ -19,12 +19,20 @@ class AutomaticEnrichmentTests(unittest.TestCase):
             with patch.object(library, "companions", return_value=discover(item(), "book")), \
                     patch("app.process_book", side_effect=lambda *args: args[-1]("Imported", 1, 1)), \
                     patch("app.prepare_enrichment", return_value={"artifact_id": "a" * 64}) as prepare, \
-                    patch("app.prepare_delivery", return_value={"artifact_id": "b" * 64, "candidate_count": 1}) as delivery:
+                    patch("app.prepare_delivery", return_value={"artifact_id": "b" * 64, "candidate_count": 1}) as delivery, \
+                    patch("app.stage_retained_delivery", return_value={"state": "staged"}) as stage:
                 bench.run(["book"])
                 prepare.assert_called_once_with(library, bench.profile, "book", "42", bench.root)
                 delivery.assert_called_once_with(bench.root, "a" * 64)
+                stage.assert_called_once_with(bench.root, library, None, bench.profile, "b" * 64, expected_item="book")
+                self.assertEqual(bench.jobs["book"]["enrichment_state"], "Staged on server")
+                self.assertEqual(bench.jobs["book"]["visual_stage"]["state"], "staged")
+                bench.jobs["book"] = {"state": "Queued"}
+                stage.side_effect = RuntimeError("private path")
+                bench.run(["book"])
             self.assertEqual(bench.jobs["book"]["state"], "Imported")
-            self.assertEqual(bench.jobs["book"]["enrichment_state"], "Prepared locally")
+            self.assertEqual(bench.jobs["book"]["enrichment_state"], "Visual staging failed")
+            self.assertEqual(bench.jobs["book"]["delivery_candidate"]["artifact_id"], "b" * 64)
 
     def test_zero_delivery_candidates_are_not_reported_as_successful_enrichment(self):
         library = Library("https://example.test", "home", "token")

@@ -51,6 +51,7 @@ function navigate(delta) {
 function updateControls() {
     const row = rows[selected];
     $("open").disabled = busy || !$("artifact").value;
+    $("stage").disabled = busy || !current || !rows.length;
     $("artifact").disabled = busy;
     const candidates = navigationRows();
     const position = candidates.indexOf(row);
@@ -146,6 +147,8 @@ async function openArtifact() {
     detailVersion++;
     detailReady = false;
     error("");
+    $("stage-panel").hidden = true;
+    $("stage-status").textContent = "";
     $("source-book").hidden = true;
     $("book-link").removeAttribute("href");
     $("review-panel").hidden = true;
@@ -170,6 +173,7 @@ async function openArtifact() {
             $("source-file").textContent = "Reviewed companion file ID: " + result.file_id;
             $("source-book").hidden = false;
         }
+        $("stage-panel").hidden = !rows.length || !result.book_url;
         $("review-panel").hidden = !rows.length;
         $("review-grid").hidden = !rows.length;
     } catch (failure) {
@@ -182,6 +186,28 @@ async function openArtifact() {
         busy = false;
         updateControls();
         if (rows.length) select(0);
+    }
+}
+
+async function stageArtifact() {
+    if (busy || !current || !rows.length) return;
+    if (!window.confirm("Stage this exact visual candidate on the configured server? This may replace the staged visuals for the same transcript.")) return;
+    busy = true;
+    error("");
+    $("stage-status").textContent = "Validating and transferring candidate…";
+    updateControls();
+    renderGrid();
+    try {
+        const result = await request("stage", {artifact_id: current});
+        $("stage-status").textContent = result.candidate_count + " occurrences staged on server" +
+            (result.reused ? " · Already staged" : "") + " · Not playback-qualified";
+    } catch (failure) {
+        $("stage-status").textContent = "Staging not confirmed. Retry the same candidate.";
+        error(failure.message);
+    } finally {
+        busy = false;
+        updateControls();
+        renderGrid();
     }
 }
 
@@ -234,6 +260,7 @@ $("copy-passage").addEventListener("click", async () => {
         if (version === detailVersion) $("copy-status").textContent = "Clipboard unavailable; select and copy the highlighted narration.";
     }
 });
+$("stage").addEventListener("click", stageArtifact);
 $("open").addEventListener("click", openArtifact);
 $("artifact").addEventListener("change", updateControls);
 $("previous").addEventListener("click", () => navigate(-1));

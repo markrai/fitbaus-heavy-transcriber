@@ -4,7 +4,8 @@ from pathlib import Path
 import tempfile
 import threading
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+from types import SimpleNamespace
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -18,7 +19,7 @@ from test_epub_assets import book
 from test_epub_delivery import image_bytes
 from test_epub_enrichment import PROFILE
 from transcriber.contract import AudioIdentity, Cue, TranscriptWindow
-from visual_review import ReviewError, VisualReview
+from visual_review import ReviewError, VisualReview, stage_retained_delivery
 
 
 class VisualReviewTests(unittest.TestCase):
@@ -102,6 +103,31 @@ class VisualReviewTests(unittest.TestCase):
         self.assertEqual(self.review.detail(self.artifact_id, 0)["rating"], "unreviewed")
         self.assertEqual(list((self.root / "review").iterdir()), [])
 
+    def test_retained_stage_validates_provenance_and_uses_exact_bytes(self):
+        library = Library("https://example.test", "home", "token")
+        server = Mock()
+        server.stage_visuals.return_value = {"state": "staged"}
+        with patch.object(library.source, "manifest", return_value=SimpleNamespace(
+                identity=self.identity, duration_ms=301000)) as manifest:
+            result = stage_retained_delivery(self.root, library, server, PROFILE, self.artifact_id)
+            self.assertEqual(result, {"state": "staged"})
+            args = server.stage_visuals.call_args.args
+            self.assertEqual(args[:3], ("token", self.artifact_id, self.path.read_bytes()))
+            self.assertEqual(args[4], 2)
+            manifest.assert_called_once_with("book", "token")
+            server.reset_mock()
+            with self.assertRaisesRegex(ReviewError, "configured source"):
+                stage_retained_delivery(self.root, library, server, PROFILE + "wrong", self.artifact_id)
+            with self.assertRaisesRegex(ReviewError, "selected book"):
+                stage_retained_delivery(self.root, library, server, PROFILE, self.artifact_id, expected_item="other")
+            manifest.return_value.duration_ms = 300000
+            with self.assertRaisesRegex(ReviewError, "revision changed"):
+                stage_retained_delivery(self.root, library, server, PROFILE, self.artifact_id)
+            self.path.write_bytes(self.path.read_bytes() + b" ")
+            with self.assertRaisesRegex(ReviewError, "digest"):
+                stage_retained_delivery(self.root, library, server, PROFILE, self.artifact_id)
+            server.stage_visuals.assert_not_called()
+
     def test_actual_http_routes_and_origin_restrictions(self):
         with WorkbenchHTTPServer(("127.0.0.1", 0), Handler) as server, patch("app.GpuEngine"):
             server.host = "127.0.0.1:" + str(server.server_port)
@@ -127,6 +153,15 @@ class VisualReviewTests(unittest.TestCase):
                     post("open", {"artifact_id": self.artifact_id}, "http://example.test")
                 self.assertEqual(failure.exception.code, 403)
                 failure.exception.close()
+                with patch("app.stage_retained_delivery", return_value={"state": "staged"}) as transfer:
+                    self.assertEqual(post("stage", {"artifact_id": self.artifact_id}), {"state": "staged"})
+                    transfer.assert_called_once_with(self.root, server.workbench.library, None, PROFILE, self.artifact_id)
+                    server.workbench.running = True
+                    with self.assertRaises(HTTPError) as failure:
+                        post("stage", {"artifact_id": self.artifact_id})
+                    self.assertEqual(failure.exception.code, 409)
+                    failure.exception.close()
+                    server.workbench.running = False
                 result = post("open", {"artifact_id": self.artifact_id})
                 self.assertEqual(result["title"], "Test Book")
                 self.assertEqual(result["book_url"], "https://example.test/audiobookshelf/item/book")
