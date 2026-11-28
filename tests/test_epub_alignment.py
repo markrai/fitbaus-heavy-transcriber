@@ -1,11 +1,13 @@
 import io
+from itertools import combinations
+import random
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 import zipfile
 
-from epub_alignment import AlignmentError, Section, match_anchors, preview, words
+from epub_alignment import AlignmentError, Section, consensus_chain, match_anchors, preview, words
 from epub_inventory import EpubError
 from heavy import PROFILE_PREFIX, checkpoint_directory, preview_alignment, atomic_json
 from test_epub_inventory import CONTAINER, PACKAGE
@@ -57,6 +59,43 @@ class AlignmentTests(unittest.TestCase):
         result = match_anchors([Section(0, "a", words(A + " " + B + " " + C))], [window(B, A, C)])
         self.assertEqual(result["conflicting_cue_count"], 2)
         self.assertEqual([a["cue_index"] for a in result["anchors"]], [2])
+
+    def test_outlier_does_not_poison_entire_book(self):
+        passages = [" ".join(f"word{index}token{token}" for token in range(10))
+                    for index in range(120)]
+        narration = [passages[-1], *passages[1:-1], passages[0]]
+        result = match_anchors([Section(0, "a", words(" ".join(passages)))], [window(*narration)])
+        self.assertEqual(result["candidate_cue_count"], 120)
+        self.assertEqual(result["matched_cue_count"], 118)
+        self.assertEqual(result["ordering_rejected_count"], 2)
+        self.assertEqual(result["maximum_chain_length"], 118)
+        self.assertEqual([row["cue_index"] for row in result["anchors"]], list(range(1, 119)))
+
+    def test_consensus_chain_matches_exhaustive_oracle(self):
+        rng = random.Random(1729)
+        for size in range(9):
+            for _ in range(40):
+                candidates = []
+                for index in range(size):
+                    start = rng.randrange(12)
+                    end = start + rng.randrange(1, 5)
+                    candidates.append((index, (0, start), (0, end), 0, end - start))
+                best = []
+                for count in range(size + 1):
+                    chains = [chain for chain in combinations(range(size), count)
+                              if all(candidates[left][2] <= candidates[right][1]
+                                     for left, right in zip(chain, chain[1:]))]
+                    if chains:
+                        best = chains
+                expected = set(best[0]).intersection(*best[1:])
+                self.assertEqual(consensus_chain(candidates), (expected, len(best[0])))
+
+    def test_chain_handles_spine_boundaries_and_touching_intervals(self):
+        candidates = [(0, (1, 0), (1, 8), 0, 8),
+                      (1, (0, 0), (0, 8), 0, 8),
+                      (2, (0, 8), (0, 16), 0, 8),
+                      (3, (2, 0), (2, 8), 0, 8)]
+        self.assertEqual(consensus_chain(candidates), ({1, 2, 3}, 3))
 
     def test_separated_exact_runs_do_not_claim_intervening_mismatch(self):
         result = match_anchors([Section(0, "a", words(A + " original " + B))],

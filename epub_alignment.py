@@ -1,3 +1,5 @@
+from bisect import bisect_left, bisect_right
+from collections import Counter
 from dataclasses import dataclass, field
 import hashlib
 import json
@@ -163,6 +165,40 @@ def unique_transcript(windows):
     return cues, unique, digest.hexdigest()
 
 
+def monotonic_chain_lengths(candidates, *, reverse=False):
+    points = sorted({point for _, start, end, _, _ in candidates for point in (start, end)})
+    tree = [0] * (len(points) + 1)
+    lengths = [0] * len(candidates)
+    order = range(len(candidates) - 1, -1, -1) if reverse else range(len(candidates))
+    for index in order:
+        _, start, end, _, _ = candidates[index]
+        if reverse:
+            query = len(points) - bisect_left(points, end)
+            update = len(points) - bisect_left(points, start)
+        else:
+            query = bisect_right(points, start)
+            update = bisect_left(points, end) + 1
+        best = 0
+        while query:
+            best = max(best, tree[query])
+            query -= query & -query
+        lengths[index] = best + 1
+        while update < len(tree):
+            tree[update] = max(tree[update], lengths[index])
+            update += update & -update
+    return lengths
+
+
+def consensus_chain(candidates):
+    forward = monotonic_chain_lengths(candidates)
+    backward = monotonic_chain_lengths(candidates, reverse=True)
+    longest = max(forward, default=0)
+    eligible = [index for index, (left, right) in enumerate(zip(forward, backward))
+                if left + right - 1 == longest]
+    ranks = Counter(forward[index] for index in eligible)
+    return {candidates[index][0] for index in eligible if ranks[forward[index]] == 1}, longest
+
+
 def match_anchors(sections, windows):
     cues, transcript, digest = unique_transcript(windows)
     occurrences = {}
@@ -201,17 +237,8 @@ def match_anchors(sections, windows):
         section, shift = diagonal
         candidates.append((cue_index, (section, shift + first), (section, shift + last), first, last))
 
-    rejected = set()
-    furthest = None
-    for cue_index, start, end, _, _ in candidates:
-        if furthest is not None and start < furthest:
-            rejected.add(cue_index)
-        furthest = end if furthest is None else max(furthest, end)
-    earliest = None
-    for cue_index, start, end, _, _ in reversed(candidates):
-        if earliest is not None and end > earliest:
-            rejected.add(cue_index)
-        earliest = start if earliest is None else min(earliest, start)
+    accepted, longest = consensus_chain(candidates)
+    rejected = {candidate[0] for candidate in candidates} - accepted
 
     anchors = []
     paths = {section.spine_index: section.path for section in sections}
@@ -226,6 +253,8 @@ def match_anchors(sections, windows):
     return {"transcript_sha256": digest, "cue_count": len(cues),
             "eligible_cue_count": sum(count >= ANCHOR_WORDS for _, _, count in cues),
             "matched_cue_count": len(anchors), "conflicting_cue_count": len(conflicts | rejected),
+            "candidate_cue_count": len(by_cue), "diagonal_conflict_count": len(conflicts),
+            "ordering_rejected_count": len(rejected), "maximum_chain_length": longest,
             "anchors": anchors}
 
 
