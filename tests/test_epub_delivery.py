@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from epub_delivery import DeliveryError, normalize_raster, png_dimensions, prepare_delivery
+from epub_delivery import MAX_ASSETS, DeliveryError, build_delivery, normalize_raster, png_dimensions, prepare_delivery
 from epub_enrichment import prepare_artifact
 from epub_timing import collect_timing
 from test_epub_alignment import A, B, window
@@ -99,6 +99,43 @@ class DeliveryTests(unittest.TestCase):
             source_path.write_bytes(b"changed")
             with self.assertRaisesRegex(DeliveryError, "digest"):
                 prepare_delivery(root, original["artifact_id"])
+
+    def test_large_catalogue_and_asset_count_boundary(self):
+        self.assertEqual(MAX_ASSETS, 2048)
+        asset_ids = [f"{index:064x}" for index in range(MAX_ASSETS + 1)]
+        assets = [{"asset_id": key} for key in asset_ids]
+        evidence = {"earliest_ms": 0, "latest_ms": 1000, "method": "within_exact_cue"}
+        rows = [{"asset_id": key, "occurrence_index": index, "evidence": evidence}
+                for index, key in enumerate(asset_ids)]
+        artifact = {"identity": {}, "timing_policy": "exact-anchor-bounds/v1",
+                    "occurrences": rows[:MAX_ASSETS]}
+        output, reason = normalize_raster({"media_type": "image/png", "payload": image_bytes()})
+        self.assertIsNone(reason)
+        with patch("epub_delivery.normalize_visual", return_value=(output, None)) as render:
+            result = build_delivery("a" * 64, artifact, assets)
+            self.assertEqual(result["summary"]["candidate_count"], MAX_ASSETS)
+            self.assertEqual(result["summary"]["unique_png_count"], 1)
+            self.assertEqual(render.call_count, MAX_ASSETS)
+            artifact["occurrences"] = rows
+            render.reset_mock()
+            with self.assertRaisesRegex(DeliveryError, "count exceeds"):
+                build_delivery("a" * 64, artifact, assets)
+            render.assert_not_called()
+
+    def test_aggregate_png_budget_remains_independent_of_asset_count(self):
+        from epub_delivery import MAX_TOTAL_PNG
+
+        self.assertEqual(MAX_TOTAL_PNG, 16 * 1024 * 1024)
+        output, reason = normalize_raster({"media_type": "image/png", "payload": image_bytes()})
+        self.assertIsNone(reason)
+        artifact = {"identity": {}, "timing_policy": "exact-anchor-bounds/v1",
+                    "occurrences": [{"asset_id": "a", "occurrence_index": 0,
+                                     "evidence": {"earliest_ms": 0, "latest_ms": 1000,
+                                                  "method": "within_exact_cue"}}]}
+        with patch("epub_delivery.normalize_visual", return_value=(output, None)), \
+                patch("epub_delivery.MAX_TOTAL_PNG", output["size"] - 1):
+            with self.assertRaisesRegex(DeliveryError, "payload limit"):
+                build_delivery("a" * 64, artifact, [{"asset_id": "a"}])
 
     def test_failed_worker_does_not_publish(self):
         with tempfile.TemporaryDirectory() as directory:
