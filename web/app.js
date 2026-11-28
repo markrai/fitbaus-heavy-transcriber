@@ -204,6 +204,11 @@ async function status() {
                 row.append(element("p", delivery.candidate_count + " delivery candidates · " +
                     delivery.withheld_count + " withheld · Delivery ID: " + delivery.artifact_id +
                     " · Not published", "artifact-detail"));
+                if (delivery.candidate_count) {
+                    const link = element("a", "Review visuals", "review-link");
+                    link.href = "/review#" + delivery.artifact_id;
+                    row.append(link);
+                }
             }
             fragment.append(row);
         }
