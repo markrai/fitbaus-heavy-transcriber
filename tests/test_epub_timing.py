@@ -6,7 +6,7 @@ import xml.etree.ElementTree as ET
 
 from app import Workbench
 from epub_alignment import Section, body_projection, words, match_anchors
-from epub_timing import associate, preview_timing
+from epub_timing import GAP_METHOD, associate, preview_timing
 from heavy import PROFILE_PREFIX, atomic_json, checkpoint_directory
 from test_epub_alignment import A, B, C, window
 from test_epub_assets import MATHML, book
@@ -47,11 +47,34 @@ class TimingTests(unittest.TestCase):
                 ("<p>" + A + "</p>" + MATHML + "<p>" + B + "</p>", (C,), "missing_two_sided_anchor"),
                 ("<p>" + A + "</p>" + "<p>" + "gap " * 25 + "</p>" + MATHML + "<p>" + B + "</p>",
                  (A, B), "distant_anchor"),
-                ("<p>" + A + "</p>" + MATHML + "<p>" + B + "</p>", (A, C, B), "nonadjacent_cues")):
+                ("<p>" + A + "</p>" + MATHML + "<p>" + B + "</p>", (A, C, C, C, B), "nonadjacent_cues")):
             with self.subTest(reason=reason):
                 result = preview_timing(book(body), [window(*narration)])
                 self.assertEqual(result["timed_count"], 0)
                 self.assertEqual(result["untimed_reasons"], {reason: 1})
+
+    def test_bounded_gaps_recover_without_changing_existing_methods(self):
+        body = "<p>" + A + "</p>" + MATHML + "<p>" + B + "</p>"
+        for middle in ((C,), (C, C)):
+            result = preview_timing(book(body), [window(A, *middle, B)])
+            self.assertEqual(result["timing_methods"], {GAP_METHOD: 1})
+            self.assertEqual(result["occurrences"][0]["evidence"]["cue_indices"], [0, len(middle) + 1])
+        adjacent = preview_timing(book(body), [window(A, B)])
+        self.assertEqual(adjacent["timing_methods"], {"between_adjacent_exact_cues": 1})
+        data = window(A, C, B)
+        data["cues"][2].update(start_ms=30000, end_ms=31000)
+        result = preview_timing(book(body), [data])
+        self.assertEqual(result["untimed_reasons"], {"wide_time_interval": 1})
+
+    def test_gap_with_conflicting_anchor_is_not_recovered(self):
+        body = "<p>" + C + "</p><p>" + A + "</p>" + MATHML + "<p>" + B + "</p>"
+        result = preview_timing(book(body), [window(A, C, B)])
+        self.assertEqual(result["timed_count"], 0)
+        self.assertEqual(result["untimed_reasons"], {"missing_two_sided_anchor": 1})
+        extra = "these unique words establish one more reliable passage"
+        body += "<p>" + extra + "</p>"
+        result = preview_timing(book(body), [window(A, C, B, extra)])
+        self.assertEqual(result["untimed_reasons"], {"conflicting_gap_cues": 1})
 
     def test_wide_interval_and_reversed_anchors_abstain(self):
         body = "<p>" + A + "</p>" + MATHML + "<p>" + B + "</p>"
@@ -73,7 +96,7 @@ class TimingTests(unittest.TestCase):
     def test_never_borrows_evidence_from_another_spine_entry(self):
         sections = [Section(0, "first", words(A), {(0,): len(words(A))}),
                     Section(1, "second", words(B))]
-        alignment = match_anchors(sections, [window(A, B)])
+        alignment = match_anchors(sections, [window(A, B)], include_conflicts=True)
         catalogue = {"occurrences": [{"spine_index": 0, "document": "first",
                                       "node_path": [0], "figure_path": None, "asset_id": "asset"}]}
         result = associate(catalogue, sections, alignment)

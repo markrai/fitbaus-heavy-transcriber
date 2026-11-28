@@ -199,7 +199,7 @@ def consensus_chain(candidates):
     return {candidates[index][0] for index in eligible if ranks[forward[index]] == 1}, longest
 
 
-def match_anchors(sections, windows):
+def match_anchors(sections, windows, *, include_conflicts=False):
     cues, transcript, digest = unique_transcript(windows)
     occurrences = {}
     for section in sections:
@@ -255,7 +255,8 @@ def match_anchors(sections, windows):
             "matched_cue_count": len(anchors), "conflicting_cue_count": len(conflicts | rejected),
             "candidate_cue_count": len(by_cue), "diagonal_conflict_count": len(conflicts),
             "ordering_rejected_count": len(rejected), "maximum_chain_length": longest,
-            "anchors": anchors}
+            "anchors": anchors,
+            **({"rejected_cue_indices": sorted(conflicts | rejected)} if include_conflicts else {})}
 
 
 def preview(stream, windows):

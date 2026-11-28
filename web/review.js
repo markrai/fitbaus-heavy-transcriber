@@ -33,15 +33,29 @@ function imageURL(row) {
 }
 
 function filtered() {
-    return rows.filter(row => $("filter").value === "all" || row.rating === $("filter").value);
+    const filter = $("filter").value;
+    return rows.filter(row => filter === "all" || (filter === "recovered" ?
+        row.method === "between_bounded_exact_cues" : row.rating === filter));
+}
+
+function navigationRows() {
+    return $("filter").value === "recovered" ? filtered() : rows;
+}
+
+function navigate(delta) {
+    const candidates = navigationRows();
+    const position = candidates.indexOf(rows[selected]);
+    if (position >= 0 && candidates[position + delta]) select(rows.indexOf(candidates[position + delta]));
 }
 
 function updateControls() {
     const row = rows[selected];
     $("open").disabled = busy || !$("artifact").value;
     $("artifact").disabled = busy;
-    $("previous").disabled = busy || selected <= 0;
-    $("next").disabled = busy || selected < 0 || selected >= rows.length - 1;
+    const candidates = navigationRows();
+    const position = candidates.indexOf(row);
+    $("previous").disabled = busy || position <= 0;
+    $("next").disabled = busy || position < 0 || position >= candidates.length - 1;
     $("filter").disabled = busy;
     $("copy-passage").disabled = busy || !detailReady || !supportingPassage;
     for (const state of ["correct", "incorrect", "unreviewed"]) {
@@ -149,7 +163,8 @@ async function openArtifact() {
         $("filter").value = "all";
         $("summary").textContent = (result.title || "Item " + result.item_id) + " · " +
             rows.length + " timed occurrences · " + result.summary.unique_png_count +
-            " PNGs · " + result.summary.withheld_count + " withheld";
+            " PNGs · " + result.summary.withheld_count + " withheld · " +
+            rows.filter(row => row.method === "between_bounded_exact_cues").length + " recovered across cue gaps";
         if (result.book_url) {
             $("book-link").href = result.book_url;
             $("source-file").textContent = "Reviewed companion file ID: " + result.file_id;
@@ -221,10 +236,19 @@ $("copy-passage").addEventListener("click", async () => {
 });
 $("open").addEventListener("click", openArtifact);
 $("artifact").addEventListener("change", updateControls);
-$("previous").addEventListener("click", () => select(selected - 1));
-$("next").addEventListener("click", () => select(selected + 1));
+$("previous").addEventListener("click", () => navigate(-1));
+$("next").addEventListener("click", () => navigate(1));
 for (const state of ["correct", "incorrect", "unreviewed"]) $(state).addEventListener("click", () => classify(state));
-$("filter").addEventListener("change", () => { page = 0; renderGrid(); });
+$("filter").addEventListener("change", () => {
+    page = 0;
+    const candidates = navigationRows();
+    if ($("filter").value === "recovered" && candidates.length && !candidates.includes(rows[selected])) {
+        select(rows.indexOf(candidates[0]));
+    } else {
+        updateControls();
+        renderGrid();
+    }
+});
 $("page-prev").addEventListener("click", () => { page--; renderGrid(); });
 $("page-next").addEventListener("click", () => { page++; renderGrid(); });
 init();
