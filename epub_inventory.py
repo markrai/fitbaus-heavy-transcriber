@@ -18,6 +18,16 @@ CONTAINER = "{urn:oasis:names:tc:opendocument:xmlns:container}"
 OPF = "{http://www.idpf.org/2007/opf}"
 DC = "{http://purl.org/dc/elements/1.1/}"
 XML_BASE = "{http://www.w3.org/XML/1998/namespace}base"
+ENC = "{http://www.w3.org/2001/04/xmlenc#}"
+FONT_OBFUSCATION = frozenset(("http://www.idpf.org/2008/embedding", "http://ns.adobe.com/pdf/enc#RC"))
+FONT_TYPES = {
+    "font/ttf": {".ttf"}, "font/otf": {".otf"}, "font/woff": {".woff"},
+    "font/woff2": {".woff2"}, "font/collection": {".ttc", ".otc"},
+    "application/vnd.ms-opentype": {".otf", ".ttf"},
+    "application/font-sfnt": {".otf", ".ttf", ".ttc", ".otc"},
+    "application/x-font-ttf": {".ttf"}, "application/x-font-opentype": {".otf"},
+    "application/font-woff": {".woff"},
+}
 
 
 class EpubError(ValueError):
@@ -71,8 +81,6 @@ def archive_members(archive):
             raise EpubError("EPUB expanded size exceeds limit")
         if not info.is_dir():
             members[name] = info
-    if "META-INF/encryption.xml" in members:
-        raise EpubError("Encrypted or obfuscated EPUB is unsupported")
     return members
 
 
@@ -91,6 +99,39 @@ def read_xml(archive, members, name):
     if sum(1 for _ in root.iter()) > 50000:
         raise EpubError("EPUB metadata node count exceeds limit")
     return root
+
+
+def ignored_obfuscated_fonts(archive, members, resources):
+    if "META-INF/encryption.xml" not in members:
+        return set()
+    root = read_xml(archive, members, "META-INF/encryption.xml")
+    if root.tag != CONTAINER + "encryption" or root.attrib or not len(root):
+        raise EpubError("Unsupported EPUB encryption metadata")
+    if any((node.text or "").strip() or (node.tail or "").strip() for node in root.iter()):
+        raise EpubError("Unsupported EPUB encryption metadata")
+    declared = {path: kind for path, kind in resources.values()}
+    ignored = set()
+    for entry in root:
+        if (entry.tag != ENC + "EncryptedData" or entry.attrib
+                or [child.tag for child in entry] != [ENC + "EncryptionMethod", ENC + "CipherData"]):
+            raise EpubError("Unsupported EPUB encryption metadata")
+        method, cipher = entry
+        if (len(method) or set(method.attrib) != {"Algorithm"}
+                or method.get("Algorithm") not in FONT_OBFUSCATION):
+            raise EpubError("EPUB uses unsupported encryption; only font obfuscation can be ignored")
+        if cipher.attrib or len(cipher) != 1:
+            raise EpubError("Unsupported EPUB encryption metadata")
+        reference = cipher[0]
+        if reference.tag != ENC + "CipherReference" or len(reference) or set(reference.attrib) != {"URI"}:
+            raise EpubError("Unsupported EPUB encryption reference")
+        path = resolve_href("", reference.get("URI"))
+        kind = declared.get(path)
+        if (path not in members or path in ignored or kind not in FONT_TYPES
+                or posixpath.splitext(path)[1].lower() not in FONT_TYPES[kind]
+                or path == "mimetype" or path.startswith("META-INF/")):
+            raise EpubError("EPUB obfuscation targets a non-font or undeclared resource")
+        ignored.add(path)
+    return ignored
 
 
 def metadata_text(metadata, tag):
@@ -134,6 +175,9 @@ def package_inventory(archive, members, *, include_resources=False):
             raise EpubError("Invalid or duplicate EPUB manifest item")
         resources[ident] = (path, kind)
         paths.add(path)
+    ignored = ignored_obfuscated_fonts(archive, members, resources)
+    if package in ignored:
+        raise EpubError("EPUB package cannot be obfuscated")
     ordered = []
     for row in spine.findall(OPF + "itemref"):
         ident = row.get("idref")
@@ -152,11 +196,12 @@ def package_inventory(archive, members, *, include_resources=False):
     result = {"version": version, "title": metadata_text(metadata, "title"),
             "creator": metadata_text(metadata, "creator"),
             "manifest_count": len(resources), "spine_count": len(ordered),
+            "ignored_obfuscated_font_count": len(ignored),
             "xhtml_count": counts["application/xhtml+xml"],
             "image_count": sum(count for kind, count in counts.items() if kind.startswith("image/")),
             "spine": ordered}
     if include_resources:
-        result["resources"] = {path: kind for path, kind in resources.values()}
+        result["resources"] = {path: kind for path, kind in resources.values() if path not in ignored}
     return result
 
 
