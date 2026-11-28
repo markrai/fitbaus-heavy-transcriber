@@ -16,6 +16,7 @@ from epub_inventory import EpubError
 from epub_enrichment import EnrichmentError
 from epub_delivery import DeliveryError, prepare_delivery
 from companions import CompanionError, choose_epub
+from visual_review import VisualReview, ReviewError
 
 
 class WorkbenchSelectionError(ValueError):
@@ -33,6 +34,7 @@ class Workbench:
         self.profile = profile
         self.root = root
         root.mkdir(parents=True, exist_ok=True)
+        self.review = VisualReview(root)
         self.engine = GpuEngine(profile.rsplit(":", 1)[1])
         self.lock = threading.Lock()
         self.catalog = {}
@@ -84,6 +86,12 @@ class Workbench:
         finally:
             with self.lock:
                 self.inspecting_epub = False
+
+    def review_open(self, artifact_id):
+        result = self.review.open(artifact_id)
+        with self.lock:
+            title = self.catalog.get(result["item_id"], {}).get("title")
+        return {**result, "title": title}
 
     def cover(self, item):
         with self.lock:
@@ -180,7 +188,9 @@ def load_static_assets():
     return {route: (kind + "; charset=utf-8", (ROOT / "web" / path).read_bytes())
             for route, (path, kind) in {"/": ("index.html", "text/html"),
                                         "/app.js": ("app.js", "text/javascript"),
-                                        "/style.css": ("style.css", "text/css")}.items()}
+                                        "/style.css": ("style.css", "text/css"),
+                                        "/review": ("review.html", "text/html"),
+                                        "/review.js": ("review.js", "text/javascript")}.items()}
 
 
 class WorkbenchHTTPServer(ThreadingHTTPServer):
@@ -208,6 +218,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
         self.end_headers()
         self.wfile.write(data)
@@ -222,9 +233,15 @@ class Handler(BaseHTTPRequestHandler):
         if not self.valid_host():
             return self.json({"error": "Invalid host"}, 403)
         try:
-            if self.path in ("/", "/app.js", "/style.css"):
+            if self.path in ("/", "/app.js", "/style.css", "/review", "/review.js"):
                 kind, raw = self.server.static_assets[self.path]
                 self.send(200, kind, raw)
+            elif self.path.startswith("/api/review/image/"):
+                try:
+                    artifact, digest = self.path.removeprefix("/api/review/image/").split("/")
+                    self.send(200, "image/png", self.server.workbench.review.image(artifact, digest))
+                except (ReviewError, ValueError):
+                    self.json({"error": "Review image unavailable"}, 404)
             elif self.path == "/api/books":
                 self.json(self.server.workbench.books())
             elif self.path == "/api/status":
@@ -253,7 +270,8 @@ class Handler(BaseHTTPRequestHandler):
         if (not self.valid_host() or self.headers.get_all("Origin") != ["http://" + self.server.host]
                 or self.headers.get_content_type() != "application/json"):
             return self.json({"error": "Request rejected"}, 403)
-        if self.path not in ("/api/start", "/api/epub-inventory", "/api/epub-alignment", "/api/epub-assets", "/api/epub-timing", "/api/epub-enrichment"):
+        review_routes = ("/api/review/list", "/api/review/open", "/api/review/detail", "/api/review/rate")
+        if self.path not in (*review_routes, "/api/start", "/api/epub-inventory", "/api/epub-alignment", "/api/epub-assets", "/api/epub-timing", "/api/epub-enrichment"):
             return self.json({"error": "Not found"}, 404)
         try:
             size = int(self.headers["Content-Length"])
@@ -262,7 +280,17 @@ class Handler(BaseHTTPRequestHandler):
             value = json.loads(self.rfile.read(size))
             if not isinstance(value, dict):
                 raise ValueError()
-            if self.path in ("/api/epub-inventory", "/api/epub-alignment", "/api/epub-assets", "/api/epub-timing", "/api/epub-enrichment"):
+            if self.path in review_routes:
+                review = self.server.workbench.review
+                actions = {"/api/review/list": (review.list, ()),
+                           "/api/review/open": (self.server.workbench.review_open, ("artifact_id",)),
+                           "/api/review/detail": (review.detail, ("artifact_id", "index")),
+                           "/api/review/rate": (review.rate, ("artifact_id", "index", "state"))}
+                action, keys = actions[self.path]
+                if set(value) != set(keys):
+                    raise ReviewError("Invalid review request")
+                self.json(action(*(value[key] for key in keys)))
+            elif self.path in ("/api/epub-inventory", "/api/epub-alignment", "/api/epub-assets", "/api/epub-timing", "/api/epub-enrichment"):
                 if set(value) != {"item_id", "file_id"}:
                     raise ValueError()
                 action = {"/api/epub-inventory": self.server.workbench.epub_inventory,
@@ -276,7 +304,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError()
                 self.server.workbench.start(value["ids"], value.get("include_ebook", True))
                 self.json({"accepted": True}, 202)
-        except (EpubError, CompanionError, AlignmentError, EnrichmentError, DeliveryError) as error:
+        except (EpubError, CompanionError, AlignmentError, EnrichmentError, DeliveryError, ReviewError) as error:
             print("EPUB operation rejected: " + str(error), flush=True)
             self.json({"error": str(error)}, 422)
         except WorkbenchBusyError as error:
@@ -288,6 +316,7 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, TypeError, KeyError):
             self.json({"error": "Invalid EPUB operation parameters"
                        if self.path.startswith("/api/epub-") else
+                       "Invalid review operation parameters" if self.path in review_routes else
                        "Cannot start: select known books and wait for the current batch"}, 400)
         except OSError:
             self.json({"error": "Local file or storage operation failed"}, 500)
