@@ -6,6 +6,7 @@ import stat
 from urllib.parse import unquote, urlsplit
 import xml.etree.ElementTree as ET
 import zipfile
+import zlib
 
 
 MAX_EPUB_BYTES = 64 * 1024 * 1024
@@ -32,7 +33,7 @@ def member_name(name):
 
 
 def resolve_href(package, href):
-    if (not href or href != href.strip() or any(ord(c) < 32 or ord(c) == 127 for c in href)
+    if (not isinstance(href, str) or not href or href != href.strip() or any(ord(c) < 32 or ord(c) == 127 for c in href)
             or re.search(r"%(?![0-9a-fA-F]{2})", href)):
         raise EpubError("Invalid EPUB manifest reference")
     try:
@@ -172,7 +173,7 @@ def inspect_epub(stream, *, include_resources=False):
     try:
         with zipfile.ZipFile(stream) as archive:
             inventory = package_inventory(archive, archive_members(archive), include_resources=include_resources)
-    except (zipfile.BadZipFile, NotImplementedError, RuntimeError, EOFError, OSError) as error:
+    except (zipfile.BadZipFile, NotImplementedError, RuntimeError, EOFError, OSError, zlib.error):
         raise EpubError("Invalid or unsupported EPUB archive") from None
     return {"schema": "fitbaus.epub-inventory/v1", "sha256": digest.hexdigest(),
             "size": size, "edition_verified": False, **inventory}
