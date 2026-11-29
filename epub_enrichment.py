@@ -133,7 +133,7 @@ def store_artifact(root, artifact, *, store_name="enrichment", schema=SCHEMA):
     if len(raw) > MAX_ARTIFACT_BYTES:
         raise EnrichmentError("Enrichment artifact exceeds size limit")
     artifact_id = hashlib.sha256(raw).hexdigest()
-    if store_name not in ("enrichment", "delivery"):
+    if store_name not in ("enrichment", "delivery", "notation"):
         raise EnrichmentError("Invalid artifact store")
     directory = Path(root) / store_name
     if directory.is_symlink():
