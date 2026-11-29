@@ -195,6 +195,7 @@ _EXPANDED_SYMBOLS = {**_SYMBOLS, "≈": (Kind.RELATION, "approx"),
                      "≡": (Kind.RELATION, "equiv"), "″": (Kind.MODIFIER, "double_prime"),
                      "‴": (Kind.MODIFIER, "triple_prime"), "°": (Kind.MODIFIER, "degrees")}
 POSTFIX_MODIFIERS = frozenset({"prime", "double_prime", "triple_prime", "degrees"})
+_HYPHENATED_POWER = re.compile(r"[-‐‑](squared|cubed)(?![\w])", re.IGNORECASE)
 
 
 def word_char(char):
@@ -231,6 +232,10 @@ def tokenize(text: str, *, expanded=False) -> tuple[Token, ...]:
             while end < len(text) and text[end].isspace():
                 end += 1
             kind, value = Kind.WHITESPACE, text[start:end]
+        elif (expanded and tokens and tokens[-1].kind is Kind.SYMBOL
+              and tokens[-1].end == start and (match := _HYPHENATED_POWER.match(text, start))):
+            end = match.end()
+            kind, value, form = Kind.EXPONENT, ("2" if match.group(1).lower() == "squared" else "3"), Form.SPOKEN
         elif char in _SUPERSCRIPT or char in _SUBSCRIPT:
             table = _SUPERSCRIPT if char in _SUPERSCRIPT else _SUBSCRIPT
             while end < len(text) and text[end] in table:
