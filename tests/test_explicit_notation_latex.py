@@ -1,0 +1,117 @@
+import unittest
+
+from stem.dictionary import validate_latex
+from stem.explicit_notation import recognize_explicit
+from stem.expression import Binary, BinaryOp, Number, Span, Symbol
+from stem.notation_latex import SYMBOL_TEX, to_latex
+from stem.parser import parse_expression
+from stem.tokenizer import GREEK
+
+
+class ExplicitNotationLatexTests(unittest.TestCase):
+    def test_common_recitations(self):
+        for spoken, expected in (
+            ("E Equals M C Square", "E=mc^{2}"),
+            ("x squared", "x^{2}"), ("X cubed", "X^{3}"),
+            ("x to the power of five", "x^{5}"),
+            ("a squared plus b squared equals c squared", "a^{2}+b^{2}=c^{2}"),
+            ("x squared plus three x minus two", "x^{2}+3x-2"),
+            ("F equals m a", "F=ma"),
+            ("pi r squared", r"\pi r^{2}"),
+            ("square root of x", r"\sqrt{x}"),
+            ("cube root of x", r"\sqrt[3]{x}"),
+            ("x divided by y", r"\frac{x}{y}"),
+            ("sine of theta", r"\sin\left(\theta\right)"),
+            ("x sub two", "x_{2}"),
+            ("x is greater than or equal to zero", r"x\geq0"),
+            ("three factorial", "3!"),
+            ("three plus four equals eight", "3+4=8"),
+            ("two times three", r"2\times3"),
+            ("a times b", r"a\times b"),
+            ("x plus or minus y", r"x\pm y"),
+            ("x is not equal to y", r"x\neq y"),
+            ("capital x equals lowercase X", "X=x"),
+        ):
+            with self.subTest(spoken=spoken):
+                result = recognize_explicit(spoken)
+                self.assertIsNotNone(result)
+                self.assertEqual(result.latex(), expected)
+                self.assertEqual(validate_latex(result.latex()), expected)
+                self.assertEqual(result.source_text, spoken)
+
+    def test_precedence_groups_and_fraction_scope(self):
+        for source, expected in (
+            ("a+b*c", r"a+b\times c"),
+            ("(a+b)*c", r"\left(a+b\right)\times c"),
+            ("a-(b-c)", r"a-\left(b-c\right)"),
+            ("-x^2", "-x^{2}"),
+            ("(-x)^2", r"\left(-x\right)^{2}"),
+            ("x^2^3", "x^{2^{3}}"),
+            ("x^(n+1)", "x^{n+1}"),
+            ("(x^2)^3", r"\left(x^{2}\right)^{3}"),
+            ("(a+b)/(c-d)", r"\frac{a+b}{c-d}"),
+            ("a/(b/c)", r"\frac{a}{\frac{b}{c}}"),
+            ("(a/b)/c", r"\frac{\frac{a}{b}}{c}"),
+            ("a/b+c", r"\frac{a}{b}+c"),
+            ("x_1^2", "x_{1}^{2}"),
+            ("3!^2", r"\left(3!\right)^{2}"),
+            ("[x+1]^2", r"\left[x+1\right]^{2}"),
+            ("a<=b<c", r"a\leq b<c"),
+            ("a·b", r"a\cdot b"),
+            ("2(x+1)", r"2\left(x+1\right)"),
+            ("sqrt", None),
+        ):
+            with self.subTest(source=source):
+                if expected is None:
+                    self.assertIsNone(recognize_explicit(source))
+                    continue
+                self.assertEqual(to_latex(parse_expression(source), source), expected)
+
+    def test_every_greek_symbol_has_bounded_approved_typography(self):
+        for name in GREEK:
+            for symbol in (name, name.capitalize()):
+                with self.subTest(symbol=symbol):
+                    self.assertIn(symbol, SYMBOL_TEX)
+                    source = ("capital " if symbol[0].isupper() else "") + name
+                    self.assertEqual(to_latex(parse_expression(source), source), SYMBOL_TEX[symbol])
+                    validate_latex(SYMBOL_TEX[symbol])
+        for source, expected in (
+            ("pi plus alpha", r"\pi+\alpha"),
+            ("pi x squared", r"\pi x^{2}"),
+            ("alpha beta squared", r"\alpha\beta^{2}"),
+            ("x equals h bar", r"x=\hbar"),
+            ("x equals infinity", r"x=\infty"),
+        ):
+            self.assertEqual(recognize_explicit(source).latex(), expected)
+
+    def test_source_offsets_remain_unchanged(self):
+        source = " \tE Equals M C Square. "
+        result = recognize_explicit(source)
+        before = result.key()
+        self.assertEqual(result.latex(), "E=mc^{2}")
+        self.assertEqual(source[result.start:result.end], "E Equals M C Square")
+        self.assertEqual(result.key(), before)
+        self.assertEqual(result.latex(), result.latex())
+
+    def test_invalid_tree_and_output_limits_fail_closed(self):
+        with self.assertRaises(ValueError):
+            to_latex(Symbol(Span(0, 1), r"\input"), "x")
+        with self.assertRaises(ValueError):
+            to_latex(Number(Span(0, 1), "1}"), "1")
+        with self.assertRaises(ValueError):
+            to_latex(Symbol(Span(0, 3), "x"), "x")
+        with self.assertRaises(ValueError):
+            to_latex(object(), "x")
+        source = "+".join(["9" * 64] * 9)
+        with self.assertRaises(ValueError):
+            to_latex(parse_expression(source), source)
+
+    def test_implicit_multiplication_cannot_concatenate_numbers(self):
+        source = "2 3"
+        tree = Binary(Span(0, 3), BinaryOp.MULTIPLY,
+                      Number(Span(0, 1), "2"), Number(Span(2, 3), "3"))
+        self.assertEqual(to_latex(tree, source), r"2\times3")
+
+
+if __name__ == "__main__":
+    unittest.main()
