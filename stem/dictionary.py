@@ -13,7 +13,7 @@ COMMANDS = frozenset({
     "theta", "sigma", "mu", "rho", "omega", "Delta", "Sigma", "Omega",
     "hbar", "pm", "mp", "times", "cdot", "int", "sum", "lim", "infty",
     "to", "sin", "cos", "tan", "log", "ln", "partial", "leq", "geq",
-    "neq", "approx", "propto", "left", "right",
+    "neq", "approx", "propto", "left", "right", "prime",
     "Gamma", "Lambda", "Leftrightarrow", "Phi", "Pi", "Psi", "Rightarrow",
     "Theta", "Upsilon", "Xi", "arccos", "arcsin", "arctan", "ast",
     "cap", "cdots", "chi", "circ", "cong", "cosh", "cot",
