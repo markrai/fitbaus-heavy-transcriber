@@ -6,8 +6,8 @@ import unittest
 from unittest.mock import Mock, patch
 
 from abs_auth import authenticate
-from heavy import PROFILE_PREFIX
-from stem.notation_publish import main, publish_authenticated
+from heavy import PROFILE_PREFIX, NotationReceiverError, SourceError
+from stem.notation_publish import failure_message, main, publish_authenticated
 from transcriber.contract import AudioIdentity
 
 
@@ -62,6 +62,18 @@ class NotationPublishAuthTests(unittest.TestCase):
                 publish_authenticated(self.root, self.key, self.server, "http://books.example.test")
         self.auth.assert_not_called()
         self.publish.assert_not_called()
+
+    def test_failure_diagnostics_are_specific_and_redacted(self):
+        for error, expected in (
+                (SourceError("login_rejected"), "Audiobookshelf rejected the login"),
+                (SourceError("secret credential"), "Audiobookshelf request failed"),
+                (NotationReceiverError("stale_revision"), "VEGA/transcriber rejected candidate: stale_revision"),
+                (NotationReceiverError("secret credential"), "VEGA/transcriber rejected candidate: unclassified receiver failure"),
+                (ValueError("Audio revision changed; prepare a new notation candidate"),
+                 "Audio revision changed; prepare a new notation candidate"),
+                (RuntimeError("secret credential"), "Unexpected failure (RuntimeError); see last completed step")):
+            with self.subTest(expected=expected):
+                self.assertEqual(failure_message(error), expected)
 
     def test_token_stdin_remains_available_without_abs_url(self):
         with patch.dict("os.environ", {"FITBAUS_ABS_URL": ""}), \

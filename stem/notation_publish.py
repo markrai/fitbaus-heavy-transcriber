@@ -8,12 +8,67 @@ import sys
 import subprocess
 
 from abs_auth import authenticate
-from heavy import MAX_BOOK_MS, ROOT, SourceError, TranscriberServer, valid_bearer
+from heavy import MAX_BOOK_MS, ROOT, NotationReceiverError, SourceError, TranscriberServer, valid_bearer
 from transcriber.contract import AudioIdentity
 
 from epub_enrichment import DIGEST, MAX_ARTIFACT_BYTES, canonical
 
 from .notation_artifact import SCHEMA, MAX_CUES, MAX_TRANSCRIPT_BYTES, profile_valid, retained_windows
+
+
+SOURCE_FAILURES = {
+    "login_rejected": "Audiobookshelf rejected the login",
+    "login_unavailable": "Audiobookshelf login endpoint is unavailable",
+    "invalid_login_response": "Audiobookshelf returned an invalid login response",
+    "unauthorized": "Audiobookshelf session is unauthorized",
+    "forbidden": "Audiobookshelf account cannot access this item",
+    "not_found": "Audiobookshelf item was not found",
+    "invalid_manifest": "Audiobook metadata could not be validated",
+    "invalid_response": "Audiobookshelf returned an invalid response",
+    "upstream_error": "Audiobookshelf returned an upstream error",
+    "upstream_unavailable": "Audiobookshelf is unavailable",
+    "stale_revision": "Audiobook revision changed",
+    "transfer_timeout": "Audiobookshelf request timed out",
+    "size_limit": "Audiobookshelf response exceeded size limit",
+}
+SAFE_LOCAL_FAILURES = frozenset((
+    "Invalid notation candidate ID", "Notation candidate unavailable",
+    "Notation candidate digest or size mismatch", "Unsupported notation candidate",
+    "Invalid retained notation identity", "Retained notation transcript exceeds limit",
+    "Notation candidate no longer matches retained checkpoints",
+    "Obsolete notation renderer; regenerate candidate",
+    "Ambiguous notation image identity; regenerate candidate",
+    "Invalid notation annotation count", "Invalid Audiobookshelf access token",
+    "Candidate does not match configured source or profile",
+    "Use --token-stdin for noninteractive credentials", "Audiobookshelf login cancelled",
+    "Audio revision changed; prepare a new notation candidate",
+    "Invalid authentication choice", "Invalid Audiobookshelf username",
+    "Invalid Audiobookshelf password", "Invalid Audiobookshelf credential",
+    "Invalid SSH host", "Use an absolute remote Compose directory",
+    "Incompatible transcriber server heavy profile",
+    "transcriber server command failed; check SSH, Compose and importer availability",
+    "Notation staging failed; check receiver version, source access, matching transcript and storage, then retry",
+    "Invalid notation staging acknowledgement; retry to confirm",
+    "Invalid notation transfer input",
+))
+
+
+def progress(message):
+    print(message, file=sys.stderr, flush=True)
+
+
+def failure_message(error):
+    if isinstance(error, NotationReceiverError):
+        return "VEGA/transcriber rejected candidate: " + error.reason
+    if isinstance(error, SourceError):
+        return SOURCE_FAILURES.get(error.code, "Audiobookshelf request failed")
+    if isinstance(error, (KeyboardInterrupt, EOFError, getpass.GetPassWarning)):
+        return "Credential entry cancelled or hidden input unavailable"
+    if isinstance(error, subprocess.TimeoutExpired):
+        return "SSH operation timed out"
+    if isinstance(error, (ValueError, RuntimeError)) and str(error) in SAFE_LOCAL_FAILURES:
+        return str(error)
+    return "Unexpected failure (" + type(error).__name__ + "); see last completed step"
 
 
 def link_like(path):
@@ -63,6 +118,7 @@ def verify_retained(root, value):
 def publish(root, candidate_id, server, token):
     if not valid_bearer(token):
         raise ValueError("Invalid Audiobookshelf access token")
+    progress("[Notation] Checking local candidate and retained checkpoints")
     raw, value = read_candidate(root, candidate_id)
     verify_retained(root, value)
     if value["policy"]["renderer"]["worker_sha256"] == "09e1d15b6b528a5c1163c40b77e55decf4275596bfa0a59d3c05124489c03c80":
@@ -74,6 +130,7 @@ def publish(root, candidate_id, server, token):
     count = value["summary"]["candidate_count"]
     if type(count) is not int or not 0 <= count <= 2048 or count != len(value["annotations"]):
         raise ValueError("Invalid notation annotation count")
+    progress("[Notation] Local validation passed; staging on transcriber")
     return server.stage_notation(token, candidate_id, raw, value["identity"], count)
 
 
@@ -96,13 +153,16 @@ def publish_authenticated(root, candidate_id, server, address):
         print("Audiobookshelf credentials travel over unencrypted HTTP; use only a trusted LAN.")
         if input("Continue? [y/N]: ").strip().lower() != "y":
             raise ValueError("Audiobookshelf login cancelled")
+    progress("[Notation] Authenticating with Audiobookshelf")
     library = authenticate(address, config["source_id"])
+    progress("[Notation] Session established; checking current audiobook manifest")
 
     def transfer(token):
         current = library.source.manifest(identity["item_id"], token)
         expected = AudioIdentity(identity["source_id"], identity["item_id"], identity["audio_revision"])
         if current.identity != expected or current.duration_ms != identity["duration_ms"]:
             raise ValueError("Audio revision changed; prepare a new notation candidate")
+        progress("[Notation] Audiobook identity and duration verified")
         return publish(root, candidate_id, server, token)
 
     return library.authorized(transfer)
@@ -130,9 +190,8 @@ def main(argv=None):
             result = publish_authenticated(args.work_dir, args.candidate_id, server, args.abs_url)
         print(json.dumps(result, sort_keys=True))
     except (OSError, ValueError, RuntimeError, TypeError, KeyError, AttributeError, RecursionError,
-            EOFError, KeyboardInterrupt, getpass.GetPassWarning, SourceError, subprocess.TimeoutExpired):
-        print("Notation staging failed: check candidate, retained checkpoints, source access, SSH and server version",
-              file=sys.stderr)
+            EOFError, KeyboardInterrupt, getpass.GetPassWarning, SourceError, subprocess.TimeoutExpired) as error:
+        print("Notation staging failed: " + failure_message(error), file=sys.stderr)
         return 1
     return 0
 
