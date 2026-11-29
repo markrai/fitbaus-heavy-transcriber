@@ -6,9 +6,9 @@ from transcriber.contract import Cue, TranscriptWindow
 from .explicit_notation import MASS_ENERGY, NAMED_SYMBOL_RULE, NAMED_SYMBOLS, recognize_explicit
 from .parser import MAX_PARSE_CHARS, EXPLICIT_ORDINALS, SYMBOLIC_ORDINALS
 from .tokenizer import Form, Kind, MAX_SOURCE_CHARS, POSTFIX_MODIFIERS
-from .spoken_numbers import NUMERIC_TAIL_WORDS, compact_variables, tokenize_explicit, trig_token
+from .spoken_numbers import COMPACT_DIFFERENTIALS, NUMERIC_TAIL_WORDS, compact_variables, tokenize_explicit, trig_token
 
-NARRATION_NOTATION_VERSION = "explicit-narration-v8"
+NARRATION_NOTATION_VERSION = "explicit-narration-v9"
 MAX_JOIN_CUES = 3
 MAX_GAP_MS = 1000
 MAX_JOIN_DURATION_MS = 30000
@@ -41,6 +41,11 @@ MASS_LEFT = re.compile(
 )
 MASS_SPLIT = re.compile(r"(?<!\w)" + MASS_ENERGY.pattern + r"(?!\w)", MASS_ENERGY.flags)
 SENTENCE_END = (".", "!", "?", ";", "…")
+OPEN_GROUP_EDGE = re.compile(r"(?:\bopen\s+(?:parenthes(?:is|es)|brackets?)|[\[(])[\s,]*$", re.IGNORECASE)
+CLOSE_GROUP_EDGE = re.compile(r"^[\s,]*(?:close\s+(?:parenthes(?:is|es)|brackets?)\b|[\])])", re.IGNORECASE)
+NAMED_FACTOR_EDGE = re.compile(r"^[\s,]*asterisk\b", re.IGNORECASE)
+DIFFERENTIAL_EDGE = re.compile(r"^\s*,\s*([A-Za-z]{2})(?!\w)")
+
 EXPONENT_RESTART = re.compile(r"^\s*(?:power of|to the power of)\b", re.IGNORECASE)
 SPOKEN_EXPONENT = re.compile(r"\b(?:to the power of|raised to the power of|to the power|raised to)\s+.+$", re.IGNORECASE)
 
@@ -241,10 +246,27 @@ def compact_tail(run):
             and run[-2].end == run[-1].start)
 
 
+def incomplete_suffix(run, suffix):
+    if CLOSE_GROUP_EDGE.match(suffix) or NAMED_FACTOR_EDGE.match(suffix):
+        return True
+    differential = DIFFERENTIAL_EDGE.match(suffix)
+    return (differential is not None and differential.group(1) in COMPACT_DIFFERENTIALS
+            and any(t.kind is Kind.FUNCTION and t.value == "differential" for t in run)
+            and any(t.kind is Kind.RELATION for t in run))
+
+
+def article_function_collision(run):
+    return (len(run) >= 4 and run[0].kind is Kind.SYMBOL and run[0].source_text in ("a", "A")
+            and trig_token(run[1]) and word(run[2], "of")
+            and not any(t.kind in (Kind.RELATION, Kind.OPERATOR) for t in run))
+
+
 def incomplete_boundary(source, tokens, first, last):
     run = tokens[first:last]
     prefix = source[max(0, run[0].start - 64):run[0].start]
     suffix = source[run[-1].end:run[-1].end + 64]
+    if OPEN_GROUP_EDGE.search(prefix) or incomplete_suffix(run, suffix) or article_function_collision(run):
+        return True
     if re.search(r"\b(?:the quantity(?: of)?|d of|differential of|integral of|reciprocal of)\s*(?:the\s+)?[, ]*\s*$",
                  prefix, re.IGNORECASE):
         return True
@@ -397,6 +419,14 @@ def incomplete_following_cue(match, cue, next_cue):
     source = " ".join(span.source_text for span in match.spans)
     if SPOKEN_EXPONENT.search(source) is not None and EXPONENT_RESTART.match(next_cue.text) is not None:
         return True
+    if not cue.text.rstrip().endswith(SENTENCE_END):
+        following = significant(next_cue.text)
+        if following and starts_continuation(following[0]):
+            return True
+        if incomplete_suffix(significant(source), next_cue.text):
+            return True
+        if cue.text.rstrip().endswith(",") and incomplete_suffix(significant(source), ", " + next_cue.text):
+            return True
     if (not cue.text.rstrip().endswith(SENTENCE_END)
             and re.match(r"\s*(?:sine|cosine|tangent|sin|cos|tan)\b", next_cue.text, re.IGNORECASE)
             and compact_tail(significant(source))):
@@ -404,7 +434,25 @@ def incomplete_following_cue(match, cue, next_cue):
     return False
 
 
-def recognize_window(window: TranscriptWindow, following_window=None) -> WindowNotation:
+def incomplete_preceding_cue(match, cue, previous_cue):
+    if previous_cue is None or not 0 <= cue.start_ms - previous_cue.end_ms <= MAX_GAP_MS:
+        return False
+    if cue.text[:match.spans[0].start].strip(" \t,"):
+        return False
+    if OPEN_GROUP_EDGE.search(previous_cue.text):
+        return True
+    if previous_cue.text.rstrip().endswith(SENTENCE_END):
+        return False
+    before = significant(previous_cue.text)
+    current = significant(cue.text)
+    if not before or not current:
+        return False
+    prior = before[-2] if before[-1].source_text == "," and len(before) > 1 else before[-1]
+    return ((starts_continuation(current[0]) and mathematical(prior, None))
+            or ends_continuation(prior))
+
+
+def recognize_window(window: TranscriptWindow, following_window=None, preceding_window=None) -> WindowNotation:
     if type(window) is not TranscriptWindow or any(type(cue) is not Cue for cue in window.cues):
         raise ValueError("Expected a validated transcript window")
     window = TranscriptWindow(window.identity, window.start_ms, window.end_ms, window.cues)
@@ -422,10 +470,18 @@ def recognize_window(window: TranscriptWindow, following_window=None) -> WindowN
             and following_window.start_ms == window.end_ms and following_window.cues
             and type(following_window.cues[0]) is Cue):
         following_cue = following_window.cues[0]
+    preceding_cue = None
+    if (type(preceding_window) is TranscriptWindow and preceding_window.identity == window.identity
+            and preceding_window.end_ms == window.start_ms and preceding_window.cues
+            and type(preceding_window.cues[-1]) is Cue):
+        preceding_cue = preceding_window.cues[-1]
     complete = []
     for match in matches:
         index = match.spans[-1].cue_index
         next_cue = window.cues[index + 1] if index + 1 < len(window.cues) else following_cue
-        if not incomplete_following_cue(match, window.cues[index], next_cue):
+        start_index = match.spans[0].cue_index
+        previous_cue = window.cues[start_index - 1] if start_index else preceding_cue
+        if (not incomplete_following_cue(match, window.cues[index], next_cue)
+                and not incomplete_preceding_cue(match, window.cues[start_index], previous_cue)):
             complete.append(match)
     return WindowNotation(window.identity.cache_key(), window.start_ms, window.end_ms, tuple(complete))

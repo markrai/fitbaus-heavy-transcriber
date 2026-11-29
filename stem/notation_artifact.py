@@ -28,14 +28,15 @@ def profile_valid(profile):
     return isinstance(profile, str) and re.fullmatch(re.escape(PROFILE_PREFIX) + r"(auto|[a-z]{2})", profile)
 
 
-def window_pairs(windows):
+def window_neighbors(windows):
     iterator = iter(windows)
     sentinel = object()
     current = next(iterator, sentinel)
+    previous = None
     while current is not sentinel:
         following = next(iterator, sentinel)
-        yield current, None if following is sentinel else following
-        current = following
+        yield previous, current, None if following is sentinel else following
+        previous, current = current, following
 
 
 def build_artifact(identity, profile, duration_ms, windows):
@@ -45,7 +46,7 @@ def build_artifact(identity, profile, duration_ms, windows):
     digest = hashlib.sha256()
     source_windows, recognized = [], []
     cursor = total_bytes = cue_count = 0
-    for window, following in window_pairs(windows):
+    for previous, window, following in window_neighbors(windows):
         if (type(window) is not TranscriptWindow or window.identity != identity
                 or any(type(cue) is not Cue for cue in window.cues)
                 or cursor >= duration_ms or window.start_ms != cursor
@@ -61,7 +62,7 @@ def build_artifact(identity, profile, duration_ms, windows):
         window_hash = hashlib.sha256(raw).hexdigest()
         source_windows.append({"start_ms": window.start_ms, "end_ms": window.end_ms,
                                "sha256": window_hash, "cue_count": len(window.cues)})
-        for match in recognize_window(window, following).matches:
+        for match in recognize_window(window, following, previous).matches:
             recognized.append({"window_start_ms": window.start_ms, "window_sha256": window_hash,
                                "start_ms": match.start_ms, "end_ms": match.end_ms,
                                "latex": match.latex, "rule": match.rule,

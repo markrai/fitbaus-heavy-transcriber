@@ -130,6 +130,21 @@ class NotationArtifactTests(unittest.TestCase):
             self.assertTrue(prepare(root, IDENTITY, PROFILE, 3000)["reused"])
             self.assertEqual(path.read_bytes(), raw)
 
+    def test_artifact_withholds_arithmetic_continuation_at_window_edge(self):
+        first = TranscriptWindow(IDENTITY, 0, 300000, (
+            Cue(290000, 294000, "x squared."),
+            Cue(295000, 300000, "the quantity of 1 plus o squared"),
+        ))
+        second = TranscriptWindow(IDENTITY, 300000, 301000, (
+            Cue(300000, 301000, "minus 1, all divided by O."),
+        ))
+        with patch("stem.notation_artifact.renderer_identity", return_value=RENDERER), \
+                patch("stem.notation_artifact.render_batch", return_value={"x^{2}": (fixture_png(), None)}) as render:
+            artifact = build_artifact(IDENTITY, PROFILE, 301000, iter((first, second)))
+        render.assert_called_once_with(["x^{2}"])
+        self.assertEqual(artifact["summary"]["candidate_count"], 1)
+        self.assertEqual(artifact["summary"]["window_count"], 2)
+
     def test_artifact_uses_one_window_lookahead_without_joining_source_spans(self):
         first = TranscriptWindow(IDENTITY, 0, 300000, (
             Cue(290000, 294000, "x squared."),
