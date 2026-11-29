@@ -1,6 +1,6 @@
 # Optional STEM enrichment foundation
 
-**Development suspended:** spoken-math recognition is preserved as research, not invoked by the application. Run `python ci.py stem` or `python ci.py renderer` explicitly. Ordinary CI excludes dormant STEM tests. Ebook-assisted enrichment is the active approach; the renderer may be reused after independent qualification.
+**Development status:** the corpus/identity-recognition research remains suspended and is not invoked by the application. The separate S.2 explicit-notation path is under active development; it is not yet invoked by the application. Run `python ci.py stem` or `python ci.py renderer` explicitly. Ordinary CI excludes dormant STEM tests. Ebook-assisted enrichment is the active approach; the renderer may be reused after independent qualification.
 
 This package is independent of the normal transcription workflow. No corpus is downloaded, loaded or consulted by app.py or heavy.py. No LLM, GPU, renderer or external dependency is needed for dictionary inspection.
 
@@ -414,3 +414,11 @@ The report includes formula and dependency-lock digests, outcomes and completene
 5. Display prepared assets in FitBaus Trainer with original narration fallback and no runtime corpus or TeX engine.
 
 This first slice intentionally does not change the existing import protocol, workbench UI or playback behavior.
+
+## Explicit spoken mathematical notation (S.2A)
+
+This path recognizes complete, explicitly spoken mathematical expressions without requiring a named identity, curated corpus, LLM or GPU. It reuses the source-mapped tokenizer, typed AST and restricted parser with an opt-in juxtaposition profile for expressions such as `x squared plus three x minus two`. The legacy parser and identity recognizer retain their original admission rules. A narrowly anchored conventional mass-energy recitation accepts spaced or joined M C, square/squared and Unicode superscript 2, normalizing that conventional formula to E, m and c. It does not globally reinterpret the word square or split arbitrary words into variables. Other variable casing is preserved as transcribed; explicit case modifiers remain supported.
+
+Use `from stem.explicit_notation import recognize_explicit` and pass a single candidate phrase. The result contains the exact original source slice, outer Python code-point offsets, typed AST with spans relative to that slice, and rule ID. `key()` returns the structural expression key, not a rendered equation. Unmatched or ambiguous phrases return None. The recognizer accepts a single terminal period and horizontal whitespace but does not scan prose substrings or join transcript cues yet. An explicit operator, relation, power, subscript, function or factorial marker is required; isolated symbols, numbers and bare juxtaposition do not qualify. Existing ambiguity checks for exponent, denominator, function and sign scope remain. No algebraic simplification, truth checking, theorem completion or transcript rewriting occurs. Input and tree complexity limits are inherited from the parser. Tests are part of core CI (test_explicit_notation.py), independently of the dormant STEM research suite.
+
+S.2B will serialize the validated AST into restricted LaTeX. S.2C will find expressions within narration and across cues while retaining exact source offsets. Rendering, delivery and bike integration remain later phases. No production runtime or ebook illustration changes in S.2A.
