@@ -29,8 +29,9 @@ def token_span(token):
 
 
 class _Parser:
-    def __init__(self, tokens):
+    def __init__(self, tokens, explicit_notation=False):
         self.tokens = tokens
+        self.explicit_notation = explicit_notation
         self.position = 0
         self.nesting = 0
 
@@ -105,6 +106,10 @@ class _Parser:
                         and token.form is Form.SYMBOLIC
                         and (token.kind == Kind.SYMBOL
                              or (token.kind == Kind.GROUP and token.value == "(")))
+            if self.explicit_notation and token is not None and token.kind is Kind.SYMBOL:
+                juxtaposed = (type(left) in (Number, Symbol, Power, Subscript)
+                              or (type(left) is Binary and left.op is BinaryOp.MULTIPLY))
+                implicit = implicit or juxtaposed
             if implicit:
                 op = BinaryOp.MULTIPLY
                 current_division = False
@@ -235,6 +240,12 @@ def parse_expression(source: str) -> Tree:
         tokens = tokenize(source)
     except ValueError as error:
         raise ParseError("invalid_source") from error
+    return parse_tokens(source, tokens)
+
+
+def parse_tokens(source: str, tokens, *, explicit_notation=False) -> Tree:
+    if not isinstance(source, str) or len(source) > MAX_PARSE_CHARS:
+        raise ParseError("source_limit")
     if any(token.kind == Kind.WHITESPACE and any(char not in " \t" for char in token.source_text)
            for token in tokens):
         raise ParseError("unsupported_whitespace")
@@ -242,7 +253,7 @@ def parse_expression(source: str) -> Tree:
     if not significant or len(significant) > MAX_PARSE_TOKENS:
         raise ParseError("token_count")
     try:
-        tree = _Parser(significant).tree()
+        tree = _Parser(significant, explicit_notation=explicit_notation).tree()
         if tree.span != Span(significant[0].start, significant[-1].end):
             raise ParseError("incomplete_source_span")
         validate(tree, source)
