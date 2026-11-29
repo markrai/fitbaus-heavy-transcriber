@@ -28,7 +28,7 @@ if (mode === "tex") {
       packages: ["base", "ams"], maxBuffer: 4096, maxMacros: 1000, tags: "none",
       formatError: (_jax, error) => { throw error; }
     },
-    output: {font: "mathjax-newcm"},
+    output: {font: "mathjax-newcm", linebreaks: {inline: false}},
     svg: {fontCache: "none"}
   };
   await import("@mathjax/src/bundle/startup.js");
@@ -40,8 +40,10 @@ if (mode === "tex") {
       try {
         mj.texReset();
         const node = await mj.tex2svgPromise(item.value, {display: false, em: 16, ex: 8, containerWidth: 1024});
-        const svg = adaptor.tags(node, "svg")[0];
-        if (!svg || adaptor.tags(svg, "g").some(g => adaptor.getAttribute(g, "data-mml-node") === "merror"))
+        const svgs = adaptor.tags(node, "svg");
+        if (svgs.length !== 1) throw new Error("Expected a single complete equation SVG");
+        const svg = svgs[0];
+        if (adaptor.tags(svg, "g").some(g => adaptor.getAttribute(g, "data-mml-node") === "merror"))
           throw new Error("Invalid equation");
         const value = adaptor.serializeXML(svg);
         if (Buffer.byteLength(value) > 256 * 1024) throw new Error("SVG limit");

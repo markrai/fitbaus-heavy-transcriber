@@ -64,6 +64,12 @@ def publish(root, candidate_id, server, token):
         raise ValueError("Invalid Audiobookshelf access token")
     raw, value = read_candidate(root, candidate_id)
     verify_retained(root, value)
+    if value["policy"]["renderer"]["worker_sha256"] == "09e1d15b6b528a5c1163c40b77e55decf4275596bfa0a59d3c05124489c03c80":
+        raise ValueError("Obsolete notation renderer; regenerate candidate")
+    image_formulas = {}
+    for row in value["annotations"]:
+        if image_formulas.setdefault(row["png_sha256"], row["latex"]) != row["latex"]:
+            raise ValueError("Ambiguous notation image identity; regenerate candidate")
     count = value["summary"]["candidate_count"]
     if type(count) is not int or not 0 <= count <= 2048 or count != len(value["annotations"]):
         raise ValueError("Invalid notation annotation count")

@@ -59,6 +59,40 @@ class NotationArtifactTests(unittest.TestCase):
                     self.assertGreater(image.getextrema()[3][1], 0)
                     self.assertTrue(any(a > 200 and min(r, g, b) >= 235 for r, g, b, a in image.getdata()))
 
+    def test_real_renderer_retains_complete_distinct_equations(self):
+        formulas = ["4", "4+3+3+2=12", "a^{2}", "a^{2}=2b^{2}", "a^{2}+b^{2}=c^{2}",
+                    "A+S", "A-S", "t=0", "t=1", "t=2", "x-y", "x+y=b", "E=mc^{2}",
+                    r"s=\frac{\pi}{4}", r"x=\cos\left(t\right)"]
+        outcomes = render_batch(formulas)
+        for tex, (image, reason) in outcomes.items():
+            with self.subTest(tex=tex):
+                self.assertIsNone(reason)
+                self.assertIsNotNone(image)
+        self.assertTrue(all(output is not None for output, _ in outcomes.values()),
+                        "At least one equation failed to render; see subtest diagnostics")
+        images = {tex: output for tex, (output, _) in outcomes.items()}
+        self.assertEqual(len({output["png_sha256"] for output in images.values()}), len(formulas))
+        self.assertGreater(images["4+3+3+2=12"]["width"], 4 * images["4"]["width"])
+        self.assertGreater(images["a^{2}+b^{2}=c^{2}"]["width"], 3 * images["a^{2}"]["width"])
+        self.assertGreater(images["a^{2}=2b^{2}"]["width"], 2 * images["a^{2}"]["width"])
+        self.assertGreater(images["x+y=b"]["width"], images["x-y"]["width"])
+
+    def test_ambiguous_image_identity_withholds_all_conflicting_expressions(self):
+        source = TranscriptWindow(IDENTITY, 0, 3000, (
+            Cue(0, 1000, "x equals 1."),
+            Cue(1100, 2000, "x equals 2."),
+            Cue(2100, 3000, "x equals 1."),
+        ))
+        image = fixture_png()
+        with patch("stem.notation_artifact.renderer_identity", return_value=RENDERER), \
+                patch("stem.notation_artifact.render_batch", return_value={
+                    "x=1": (image, None), "x=2": (image, None)}):
+            artifact = build_artifact(IDENTITY, PROFILE, 3000, [source])
+        self.assertEqual(artifact["summary"]["recognized_count"], 3)
+        self.assertEqual(artifact["summary"]["withheld_reasons"], {"ambiguous_png_identity": 3})
+        self.assertEqual(artifact["annotations"], [])
+        self.assertEqual(artifact["pngs"], [])
+
     def test_sanitizer_rejects_active_markup(self):
         with self.assertRaises(ValueError):
             transparent_svg(b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><script/></svg>')
@@ -149,6 +183,18 @@ class NotationArtifactTests(unittest.TestCase):
                     publish(root, key, server, "secret")
                 call.assert_not_called()
                 path.write_bytes(raw)
+                for change in ("obsolete", "collision"):
+                    value = json.loads(artifact)
+                    if change == "obsolete":
+                        value["policy"]["renderer"]["worker_sha256"] = "09e1d15b6b528a5c1163c40b77e55decf4275596bfa0a59d3c05124489c03c80"
+                    else:
+                        value["annotations"][1]["latex"] = "x=1"
+                    rejected = canonical(value)
+                    rejected_id = hashlib.sha256(rejected).hexdigest()
+                    (root / "notation" / (rejected_id + ".json")).write_bytes(rejected)
+                    with self.assertRaisesRegex(ValueError, "regenerate candidate"):
+                        publish(root, rejected_id, server, "secret")
+                    call.assert_not_called()
                 (root / "notation" / (key + ".json")).write_bytes(artifact + b" ")
                 with self.assertRaisesRegex(ValueError, "digest"):
                     publish(root, key, server, "secret")

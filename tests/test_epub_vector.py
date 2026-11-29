@@ -63,6 +63,18 @@ class VectorTests(unittest.TestCase):
             with self.subTest(path=path), self.assertRaises(VectorRejected):
                 svg(SVG.replace(b"M 0 0 L 1200 600", path))
 
+    def test_generated_svg_accepts_unitless_zero_vertical_alignment_only(self):
+        raw = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" style="vertical-align: 0;"><path d="M 0 0 L 100 100"/></svg>'
+        self.assertNotIn(b"style=", svg(raw, generated=True))
+        for style in (b"vertical-align: -0.025ex;", b"vertical-align: 0ex;"):
+            self.assertNotIn(b"style=", svg(raw.replace(b"vertical-align: 0;", style), generated=True))
+        for style in (b"vertical-align: 1;", b"vertical-align: 0px;", b"vertical-align: 0; fill: red;",
+                      b"vertical-align: --.ex;", b"vertical-align: url(https://example.test);"):
+            with self.subTest(style=style), self.assertRaises(VectorRejected):
+                svg(raw.replace(b"vertical-align: 0;", style), generated=True)
+        with self.assertRaises(VectorRejected):
+            svg(raw)
+
     def test_generated_invisible_glyph_path_removed_after_validation(self):
         raw = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000"><g data-mml-node="mo"><path data-c="2061" d="" transform="translate(10,0)"/></g><path d="M 0 0 L 100 100"/></svg>'
         clean = svg(raw, generated=True)

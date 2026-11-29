@@ -66,6 +66,8 @@ def build_artifact(identity, profile, duration_ms, windows):
     formulas = sorted({row["latex"] for row in recognized})
     rendered, failures, pngs = {}, {}, {}
     total_png = 0
+    image_formulas = {}
+    ambiguous_images = set()
     for offset in range(0, len(formulas), BATCH):
         selected = formulas[offset:offset + BATCH]
         outcomes = render_batch(selected)
@@ -81,12 +83,21 @@ def build_artifact(identity, profile, duration_ms, windows):
             if (png_dimensions(raw) != (output["width"], output["height"])
                     or key != output["png_sha256"] or len(raw) != output["size"]):
                 raise ValueError("Invalid normalized notation PNG")
+            previous = image_formulas.setdefault(key, latex)
+            if previous != latex:
+                ambiguous_images.add(key)
             if key not in pngs:
                 total_png += len(raw)
                 if total_png > MAX_TOTAL_PNG:
                     raise ValueError("Notation candidate exceeds PNG budget")
                 pngs[key] = output
             rendered[latex] = key
+    for latex, key in list(rendered.items()):
+        if key in ambiguous_images:
+            del rendered[latex]
+            failures[latex] = "ambiguous_png_identity"
+    for key in ambiguous_images:
+        del pngs[key]
     if renderer_identity() != renderer:
         raise RuntimeError("Notation renderer changed during preparation")
     annotations, withheld = [], Counter()
