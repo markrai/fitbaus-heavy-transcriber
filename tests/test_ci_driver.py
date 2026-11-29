@@ -2,6 +2,8 @@ import contextlib
 import io
 import subprocess
 import sys
+import tempfile
+from pathlib import Path
 import unittest
 from unittest.mock import call, patch
 
@@ -14,6 +16,37 @@ class CIDriverTests(unittest.TestCase):
         self.stderr = io.StringIO()
         self.enterContext(contextlib.redirect_stdout(self.stdout))
         self.enterContext(contextlib.redirect_stderr(self.stderr))
+
+    def test_fresh_checkout_targets_pinned_commit_and_preserves_existing_edits(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            remote = root / "remote"
+            remote.mkdir()
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=remote, text=True).strip()
+            git("init")
+            git("config", "user.email", "ci@example.invalid")
+            git("config", "user.name", "CI fixture")
+            git("config", "core.autocrlf", "false")
+            (remote / "contract.py").write_bytes(b"version = 1\n")
+            git("add", "contract.py")
+            git("commit", "-m", "Pinned contract")
+            pinned = git("rev-parse", "HEAD")
+            (remote / "contract.py").write_bytes(b"version = 2\n")
+            git("commit", "-am", "New upstream revision")
+            work = root / "work"
+            work.mkdir()
+            with patch.object(ci, "UPSTREAM_URL", str(remote)), patch.object(ci, "UPSTREAM_SHA", pinned):
+                ci.prepare_contract(work)
+                checkout = work / ".upstream"
+                self.assertEqual((checkout / "contract.py").read_bytes(), b"version = 1\n")
+                self.assertEqual(ci.output("git", "rev-parse", "HEAD", cwd=checkout), pinned)
+                self.assertEqual(ci.output("git", "config", "--local", "core.autocrlf", cwd=checkout), "false")
+                ci.prepare_contract(work)
+                (checkout / "contract.py").write_bytes(b"local changes\n")
+                with self.assertRaisesRegex(ValueError, "contains local changes"):
+                    ci.prepare_contract(work)
+                self.assertEqual((checkout / "contract.py").read_bytes(), b"local changes\n")
 
     def test_core_uses_pinned_contract_and_expected_checks(self):
         with patch.object(ci, "prepare_contract") as prepare, patch.object(ci, "run") as run, \

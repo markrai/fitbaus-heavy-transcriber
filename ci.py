@@ -33,14 +33,16 @@ def prepare_contract(root=ROOT):
     upstream = root / ".upstream"
     if upstream.is_symlink():
         raise ValueError(".upstream must not be a symlink")
-    if not upstream.exists():
-        run("git", "clone", UPSTREAM_URL, ".upstream", cwd=root)
+    fresh = not upstream.exists()
+    if fresh:
+        run("git", "clone", "--no-checkout", "--config", "core.autocrlf=false",
+            UPSTREAM_URL, ".upstream", cwd=root)
     if not upstream.is_dir():
         raise ValueError(".upstream is not a directory")
     actual_root = Path(output("git", "rev-parse", "--show-toplevel", cwd=upstream)).resolve()
     if actual_root != upstream.resolve():
         raise ValueError(".upstream is not a standalone Git checkout")
-    if output("git", "status", "--porcelain", "--untracked-files=normal", cwd=upstream):
+    if not fresh and output("git", "status", "--porcelain", "--untracked-files=normal", cwd=upstream):
         raise ValueError(".upstream contains local changes; preserve or remove them before running CI")
     available = subprocess.run(
         ["git", "cat-file", "-e", UPSTREAM_SHA + "^{commit}"],
@@ -51,6 +53,10 @@ def prepare_contract(root=ROOT):
     run("git", "checkout", "--detach", UPSTREAM_SHA, cwd=upstream)
     if output("git", "rev-parse", "HEAD", cwd=upstream) != UPSTREAM_SHA:
         raise ValueError("Pinned upstream contract checkout mismatch")
+    status = output("git", "status", "--porcelain", "--untracked-files=normal", cwd=upstream)
+    if status:
+        print(status, flush=True)
+        raise ValueError("Pinned upstream contract checkout is not clean; inspect the reported paths")
 
 
 def core_steps():
