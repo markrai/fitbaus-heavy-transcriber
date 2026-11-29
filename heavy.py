@@ -23,6 +23,37 @@ MAX_BUNDLE = 32 * 1024 * 1024
 MAX_BOOK_MS = 100 * 60 * 60 * 1000
 
 
+NOTATION_RECEIVER_REASONS = frozenset((
+    "unauthorized", "forbidden", "not_found", "stale_revision", "upstream_unavailable",
+    "upstream_error", "invalid_manifest", "invalid_response", "transfer_timeout", "size_limit",
+    "notation_storage_full", "Complete matching Large-v3 transcript required",
+    "Incomplete imported notation transcript", "Invalid imported notation transcript window",
+    "Notation source window does not match imported transcript",
+    "Notation source span does not match imported transcript", "Notation transcript digest mismatch",
+    "Notation candidate digest or size mismatch", "Unsupported notation candidate contract",
+    "Invalid notation candidate contract", "Invalid notation profile",
+    "Unsupported notation recognition policy", "Unsupported notation renderer policy",
+    "Invalid notation PNG count", "Invalid notation PNG encoding", "Invalid or duplicate notation PNG",
+    "Notation PNG dimensions disagree", "Notation PNG quota exceeded", "Invalid notation PNG ordering",
+    "Incomplete notation source windows", "Invalid notation source window coverage",
+    "Notation cue quota exceeded", "Invalid notation annotation count",
+    "Invalid notation annotation ordering", "Invalid notation window identity",
+    "Invalid notation expression metadata", "Invalid notation image reference",
+    "Invalid notation span count", "Invalid notation source span", "Invalid notation cue continuation",
+    "Overlapping or unordered notation spans", "Invalid notation timing bounds",
+    "Unreferenced notation PNG", "Invalid notation candidate summary",
+    "Stored notation candidate is corrupt", "Invalid visual delivery fields",
+    "Invalid visual delivery integer", "Invalid visual delivery digest",
+    "Invalid normalized PNG", "Invalid normalized PNG structure",
+))
+
+
+class NotationReceiverError(RuntimeError):
+    def __init__(self, reason):
+        self.reason = reason if reason in NOTATION_RECEIVER_REASONS else "unclassified receiver failure"
+        super().__init__(self.reason)
+
+
 class TranscriberServer:
     def __init__(self, host, remote_dir):
         import shlex
@@ -37,6 +68,13 @@ class TranscriberServer:
         result = subprocess.run(self.prefix + [self.remote + command], input=data,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
         if result.returncode != 0:
+            if re.fullmatch(r"python -m transcriber stage-notation --token-stdin --candidate-id [0-9a-f]{64}", command):
+                prefix = b"Transcription failed: "
+                for line in result.stderr.splitlines():
+                    if line.startswith(prefix):
+                        reason = line[len(prefix):].decode("ascii", errors="replace")
+                        if reason in NOTATION_RECEIVER_REASONS:
+                            raise NotationReceiverError(reason)
             raise RuntimeError("transcriber server command failed; check SSH, Compose and importer availability")
         return json.loads(result.stdout)
 
@@ -79,6 +117,8 @@ class TranscriberServer:
         try:
             value = self.call("python -m transcriber stage-" + kind + " --token-stdin --candidate-id " + artifact_id,
                               token.encode("ascii") + b"\n" + raw, timeout=300)
+        except NotationReceiverError:
+            raise
         except (RuntimeError, OSError, subprocess.TimeoutExpired, ValueError):
             raise WorkbenchError(label + " staging failed; check receiver version, source access, matching transcript and storage, then retry") from None
         parent = ["fitbaus-background-v1", identity["source_id"], identity["item_id"],

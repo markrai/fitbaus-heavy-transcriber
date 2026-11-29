@@ -2,12 +2,13 @@ import json
 import hashlib
 from pathlib import Path
 import tempfile
+import subprocess
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 from contextlib import contextmanager
 
-from heavy import PROFILE_PREFIX, TranscriberServer, process_book, require_ffmpeg, WorkbenchError, decode
+from heavy import PROFILE_PREFIX, TranscriberServer, process_book, require_ffmpeg, WorkbenchError, NotationReceiverError, decode
 from transcriber.contract import AudioIdentity, Cue
 from transcriber.audiobookshelf import Manifest, Track
 
@@ -102,6 +103,28 @@ class HeavyTest(unittest.TestCase):
             with self.assertRaisesRegex(WorkbenchError, "Visual staging failed") as failure:
                 server.stage_visuals("secret", key, raw, identity, 454)
             self.assertNotIn("secret", str(failure.exception))
+
+    def test_notation_receiver_reports_only_allowlisted_reasons(self):
+        server = TranscriberServer("server", "/srv/transcriber")
+        raw = b'{"candidate":1}'
+        key = hashlib.sha256(raw).hexdigest()
+        identity = {"source_id": "home", "item_id": "book", "audio_revision": "a" * 64,
+                    "profile": PROFILE_PREFIX + "auto", "duration_ms": 3000}
+        for stderr, expected in (
+                (b"private data\nTranscription failed: Complete matching Large-v3 transcript required\n",
+                 "Complete matching Large-v3 transcript required"),
+                (b"Transcription failed: secret credential\n", None)):
+            with self.subTest(expected=expected), patch("heavy.subprocess.run", return_value=
+                    subprocess.CompletedProcess([], 1, b"", stderr)):
+                if expected:
+                    with self.assertRaises(NotationReceiverError) as failure:
+                        server.stage_notation("secret", key, raw, identity, 1)
+                    self.assertEqual(failure.exception.reason, expected)
+                else:
+                    with self.assertRaises(WorkbenchError) as failure:
+                        server.stage_notation("secret", key, raw, identity, 1)
+                self.assertNotIn("secret", str(failure.exception))
+                self.assertNotIn("private data", str(failure.exception))
 
     @patch("heavy.shutil.which", return_value=None)
     def test_missing_ffmpeg_fails_before_fetching_audio(self, which):
