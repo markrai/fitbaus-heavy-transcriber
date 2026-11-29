@@ -257,7 +257,19 @@ def validate(tree: Tree, source: str) -> Validation:
             if not span.start < children[0].span.start or children[0].span.end != span.end:
                 raise ValueError("Invalid prefix span")
         elif kind is Group:
-            if not span.start < children[0].span.start or not children[0].span.end < span.end:
+            operand_span = children[0].span
+            prefix = source[span.start:operand_span.start].strip().lower()
+            suffix = source[operand_span.end:span.end].strip().lower()
+            ordinary = span.start < operand_span.start and operand_span.end < span.end
+            spoken_quantity = (span.start < operand_span.start and operand_span.end == span.end
+                               and re.fullmatch(r"(?:the\s+)?quantity(?:\s+of)?", prefix) is not None
+                               and type(node.operand) is Binary
+                               and node.operand.op in (BinaryOp.ADD, BinaryOp.SUBTRACT)
+                               and type(node.operand.left) in (Number, Fraction, Symbol)
+                               and type(node.operand.right) in (Number, Fraction, Symbol))
+            spoken_power = (span.start == operand_span.start and operand_span.end < span.end
+                            and suffix == "power" and type(node.operand) in (Number, Fraction, Symbol, Binary))
+            if not (ordinary or spoken_quantity or spoken_power):
                 raise ValueError("Invalid group span")
         elif kind in (Factorial, Postfix):
             if children[0].span.start != span.start or not children[0].span.end < span.end:

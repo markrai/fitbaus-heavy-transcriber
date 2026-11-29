@@ -5,7 +5,7 @@ from .expression import (
 )
 from .tokenizer import GREEK
 
-LATEX_VERSION = "explicit-ast-latex-v4"
+LATEX_VERSION = "explicit-ast-latex-v5"
 
 LOWER_GREEK = {name: "\\" + name for name in GREEK if name != "omicron"}
 LOWER_GREEK["omicron"] = "o"
@@ -91,6 +91,8 @@ def to_latex(tree: Tree, source: str) -> str:
             return SYMBOL_TEX.get(node.name, node.name)
         if kind is Group:
             opening = source[node.span.start:node.operand.span.start].strip().lower()
+            if node.span.start == node.operand.span.start:
+                return emit(node.operand)
             if opening in ("[", "open bracket"):
                 return delimited(emit(node.operand), "[", "]")
             return delimited(emit(node.operand))
