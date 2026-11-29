@@ -188,6 +188,11 @@ class ExplicitNotationLatexTests(unittest.TestCase):
             ("capital delta A is approximately equal to 2x capital delta y",
              r"\Delta A\approx2x\Delta y"),
             ("ΔA equals 2x Δy", r"\Delta A=2x\Delta y"),
+            ("δA equals 2x δy", r"\delta A=2x\delta y"),
+            ("ΔA equals δy", r"\Delta A=\delta y"),
+            ("ΔL squared equals ΔX squared plus ΔY squared",
+             r"\left(\Delta L\right)^{2}=\left(\Delta X\right)^{2}+\left(\Delta Y\right)^{2}"),
+            ("ΔA divided by ΔW", r"\frac{\Delta A}{\Delta W}"),
             ("lowercase delta L squared equals delta X squared plus delta Y squared",
              r"\left(\delta L\right)^{2}=\left(\delta X\right)^{2}+\left(\delta Y\right)^{2}"),
             ("delta A divided by delta W", r"\frac{\delta A}{\delta W}"),
@@ -199,6 +204,7 @@ class ExplicitNotationLatexTests(unittest.TestCase):
                 self.assertEqual(result.source_text, spoken)
                 self.assertEqual(validate_latex(expected), expected)
         for source in ("dx", "dL squared", "dV equals zero", "x equals 2dL", "delta A",
+                       "ΔArea equals Δy", "Δα equals Δy", "ΔA",
                        "d of 2 pi r-h plus 2 pi r-squared equals 0", "differential of x plus y"):
             self.assertIsNone(recognize_explicit(source), source)
 

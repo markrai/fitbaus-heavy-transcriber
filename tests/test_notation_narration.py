@@ -221,6 +221,8 @@ class NarrationNotationTests(unittest.TestCase):
 
     def test_calculus_quantities_from_measurement(self):
         for source, spoken, tex in (
+            ("Consider ΔA equals 2x Δy.", "ΔA equals 2x Δy", r"\Delta A=2x\Delta y"),
+            ("Consider δA equals 2x δy.", "δA equals 2x δy", r"\delta A=2x\delta y"),
             ("The differential equation dA equals 2 pi r dr.", "dA equals 2 pi r dr",
              r"dA=2\pi rdr"),
             ("In essence, our rectangular approximation delta A is approximately equal to 2x delta y",
@@ -237,6 +239,7 @@ class NarrationNotationTests(unittest.TestCase):
             with self.subTest(source=source):
                 self.assertEqual(self.pairs(source), [(spoken, tex)])
         for source in ("The river delta.", "Delta Airlines.", "We use 2dL of water.",
+                       "Consider ΔArea equals Δy.", "Consider Δα equals Δy.",
                        "The value equals 2dL.", "We have dV equals zero.",
                        "A delta wing aircraft.", "differential of x plus y.",
                        "d of 2 pi r-h plus 2 pi r-squared equals 0."):

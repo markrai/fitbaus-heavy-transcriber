@@ -277,6 +277,17 @@ def normalize_calculus_tokens(source, tokens):
     i = 0
     while i < len(tokens):
         token = tokens[i]
+        if (token.kind is Kind.WORD and len(token.source_text) == 2
+                and token.source_text[0] in ("Δ", "δ")
+                and token.source_text[1].isascii() and token.source_text[1].isalpha()):
+            prefix, variable = token.source_text
+            value = "Delta_quantity" if prefix == "Δ" else "delta_quantity"
+            result.append(Token(Kind.FUNCTION, value, Form.SYMBOLIC,
+                                token.start, token.start + 1, prefix))
+            result.append(Token(Kind.SYMBOL, variable, Form.SYMBOLIC,
+                                token.start + 1, token.end, variable))
+            i += 1
+            continue
         if token.kind is Kind.WORD and token.source_text in COMPACT_DIFFERENTIALS:
             result.append(Token(Kind.FUNCTION, "d_quantity", Form.SYMBOLIC,
                                 token.start, token.start + 1, "d"))
