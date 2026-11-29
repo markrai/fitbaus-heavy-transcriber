@@ -107,7 +107,7 @@ class _Parser:
                         and (token.kind == Kind.SYMBOL
                              or (token.kind == Kind.GROUP and token.value == "(")))
             if self.explicit_notation and token is not None and token.kind is Kind.SYMBOL:
-                juxtaposed = (type(left) in (Number, Symbol, Power, Subscript)
+                juxtaposed = (type(left) in (Number, Fraction, Symbol, Power, Subscript)
                               or (type(left) is Binary and left.op is BinaryOp.MULTIPLY))
                 implicit = implicit or juxtaposed
             if implicit:

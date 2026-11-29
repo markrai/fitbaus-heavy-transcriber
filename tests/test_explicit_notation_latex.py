@@ -97,6 +97,28 @@ class ExplicitNotationLatexTests(unittest.TestCase):
                        "x equals one and 1/2", "x equals 1e-3", "x equals 1E3", "x equals 1%"):
             self.assertIsNone(recognize_explicit(source), source)
 
+    def test_complete_fractional_coefficients_and_compact_products(self):
+        for spoken, expected in (
+            ("one-half H times S times N", r"\frac{1}{2}H\times S\times N"),
+            ("A equals one-half R times C", r"A=\frac{1}{2}R\times C"),
+            ("v equals four-thirds pi r cubed", r"v=\frac{4}{3}\pi r^{3}"),
+            ("v equals one-third rs", r"v=\frac{1}{3}rs"),
+            ("four-thirds x cubed", r"\frac{4}{3}x^{3}"),
+            ("y equals one-half x squared", r"y=\frac{1}{2}x^{2}"),
+            ("c-squared equals a-squared plus b-squared minus 2ab", "c^{2}=a^{2}+b^{2}-2ab"),
+            ("x equals 2bx", "x=2bx"),
+            ("one-half squared", r"\left(\frac{1}{2}\right)^{2}"),
+        ):
+            with self.subTest(spoken=spoken):
+                result = recognize_explicit(spoken)
+                self.assertIsNotNone(result)
+                self.assertEqual(result.latex(), expected)
+                self.assertEqual(result.source_text, spoken)
+        for phrase in ("x equals 2kg", "x equals 2pm", "x equals 2cat",
+                       "x equals 2abc", "x equals 2ab cosine capital C",
+                       "d of pi r-squared h equals 0", "the quantity of d minus one-half squared"):
+            self.assertIsNone(recognize_explicit(phrase), phrase)
+
     def test_precedence_groups_and_fraction_scope(self):
         for source, expected in (
             ("a+b*c", r"a+b\times c"),
