@@ -68,6 +68,8 @@ class NotationArtifactTests(unittest.TestCase):
             with self.subTest(tex=tex):
                 self.assertIsNone(reason)
                 self.assertIsNotNone(image)
+        self.assertTrue(all(output is not None for output, _ in outcomes.values()),
+                        "At least one equation failed to render; see subtest diagnostics")
         images = {tex: output for tex, (output, _) in outcomes.items()}
         self.assertEqual(len({output["png_sha256"] for output in images.values()}), len(formulas))
         self.assertGreater(images["4+3+3+2=12"]["width"], 4 * images["4"]["width"])

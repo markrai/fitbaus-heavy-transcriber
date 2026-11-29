@@ -221,7 +221,7 @@ def svg(raw, *, generated=False):
                 del node.attrib[key]
             elif generated and key in ("role", "focusable", "aria-hidden", "aria-label"):
                 del node.attrib[key]
-            elif generated and node is root and key == "style" and re.fullmatch(r"\s*vertical-align:\s*[-0-9.]+ex;?\s*", val):
+            elif generated and node is root and key == "style" and re.fullmatch(r"\s*vertical-align:\s*(?:0|-?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)ex);?\s*", val):
                 del node.attrib[key]
             elif key in GEOMETRY:
                 scalar(val)
