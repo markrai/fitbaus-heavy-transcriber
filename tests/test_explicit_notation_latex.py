@@ -93,7 +93,8 @@ class ExplicitNotationLatexTests(unittest.TestCase):
                        "x equals two third", "x equals one halves",
                        "x equals two hundred hundred", "x equals one thousand million",
                        "x equals two three", "x equals 1,00", "x equals 3.14.15",
-                       "x equals one percent", "x equals one half of y"):
+                       "x equals one percent", "x equals one half of y",
+                       "x equals one and 1/2", "x equals 1e-3", "x equals 1E3", "x equals 1%"):
             self.assertIsNone(recognize_explicit(source), source)
 
     def test_precedence_groups_and_fraction_scope(self):

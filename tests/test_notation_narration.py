@@ -141,11 +141,15 @@ class NarrationNotationTests(unittest.TestCase):
                        "We have x equals two third.", "We have x equals one half of y.",
                        "We have x equals one percent.", "We have x equals a hundred.",
                        "We have x equals 1,00.", "We have x equals 1, 000.",
-                       "We have x equals 3.14.15.", "We walked one hundred miles.",
+                       "We have x equals 3.14.15.", "We have x equals one and 1/2.",
+                       "We have x equals 1e-3.", "We have x equals 1E3.",
+                       "We have x equals 1%.", "We have x equals 1:2.",
+                       "We have x equals 1, 000 plus y.", "We walked one hundred miles.",
                        "One half of the audience left.", "Three quarters of the book remained.",
                        "Three point five was the rating.", "Forty-five degrees outside."):
             with self.subTest(source=source):
                 self.assertEqual(self.pairs(source), [])
+        self.assertEqual(self.pairs("At this point x squared."), [("x squared", "x^{2}")])
         self.assertEqual(self.pairs("x equals one and y equals two"), [
             ("x equals one", "x=1"), ("y equals two", "y=2"),
         ])

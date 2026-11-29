@@ -245,11 +245,17 @@ def recognize_narration(source: str) -> tuple[NarrationNotation, ...]:
         before = tokens[first - 1] if first else None
         after = tokens[last] if last < len(tokens) else None
         start, end = run[0].start, run[-1].end
-        numeric_punctuation = (after is not None and after.source_text in (",", ".")
+        numeric_punctuation = (after is not None and after.source_text in (",", ".", ":")
                                and last < len(tokens) - 1 and tokens[last + 1].kind is Kind.NUMBER
                                and run[-1].kind is Kind.NUMBER and after.start == end
-                               and (after.source_text == "," or after.end == tokens[last + 1].start))
-        if (end - start <= MAX_PARSE_CHARS and not numeric_punctuation
+                               and (after.source_text in (",", ":") or after.end == tokens[last + 1].start))
+        numeric_suffix = (first >= 2 and before is not None and before.source_text in (",", ".", ":")
+                          and tokens[first - 2].kind is Kind.NUMBER and tokens[first - 2].end == before.start
+                          and run[0].kind is Kind.NUMBER
+                          and (before.source_text in (",", ":") or before.end == start))
+        numeric_unit = (after is not None and after.source_text in ("%", "‰", "‱")
+                        and run[-1].kind in (Kind.NUMBER, Kind.FRACTION))
+        if (end - start <= MAX_PARSE_CHARS and not (numeric_punctuation or numeric_suffix or numeric_unit)
                 and not punctuation_continuation(tokens, first, last)
                 and not prose_collision(run, before, after)):
             candidate = source[start:end]

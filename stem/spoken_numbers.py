@@ -28,6 +28,7 @@ DIGITS = re.compile(r"[0-9]+")
 DECIMAL = re.compile(r"[0-9]+(?:\.[0-9]+)?")
 MAX_INTEGER = 999999999999999
 MAX_DECIMAL_DIGITS = 32
+SCIENTIFIC = re.compile(r"[eE][+-]?[0-9]+(?![\w.])")
 
 
 def unit(word):
@@ -144,11 +145,27 @@ def tokenize_explicit(source):
     i = 0
     while i < len(significant):
         first = significant[i]
-        if first.kind is not Kind.NUMBER and numeric_word(first) != "point":
+        leading_point = (numeric_word(first) == "point" and i + 1 < len(significant)
+                         and significant[i + 1].kind is Kind.NUMBER
+                         and horizontal_gap(source, first, significant[i + 1]))
+        if first.kind is not Kind.NUMBER and not leading_point:
             merged.append(first)
             i += 1
             continue
         j = i + 1
+        if first.kind is Kind.NUMBER and first.form is Form.SYMBOLIC:
+            scientific = SCIENTIFIC.match(source, first.end)
+            if scientific is not None:
+                end = scientific.end()
+                while j < len(significant) and significant[j].end <= end:
+                    j += 1
+                if significant[j - 1].end == end:
+                    literal = source[first.start:end]
+                    merged.append(Token(Kind.NUMERIC_INVALID, literal, Form.SYMBOLIC,
+                                        first.start, end, literal))
+                    i = j
+                    continue
+                j = i + 1
         if first.kind is Kind.NUMBER and first.form is Form.SYMBOLIC:
             while (j + 1 < len(significant)
                    and significant[j].source_text in (",", ".")
@@ -199,7 +216,9 @@ def tokenize_explicit(source):
                     continue
                 if (next_token.kind is Kind.NUMBER and j + 2 < len(significant)
                         and horizontal_gap(source, next_token, significant[j + 2])
-                        and numeric_word(significant[j + 2]) in FRACTIONS):
+                        and (numeric_word(significant[j + 2]) in FRACTIONS
+                             or (significant[j + 2].kind is Kind.OPERATOR
+                                 and significant[j + 2].value == "/"))):
                     words.append("and")
                     j += 1
                     continue
