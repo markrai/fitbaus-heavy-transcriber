@@ -63,6 +63,23 @@ class VectorTests(unittest.TestCase):
             with self.subTest(path=path), self.assertRaises(VectorRejected):
                 svg(SVG.replace(b"M 0 0 L 1200 600", path))
 
+    def test_generated_invisible_glyph_path_removed_after_validation(self):
+        raw = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000"><g data-mml-node="mo"><path data-c="2061" d="" transform="translate(10,0)"/></g><path d="M 0 0 L 100 100"/></svg>'
+        clean = svg(raw, generated=True)
+        self.assertNotIn(b'd=""', clean)
+        self.assertNotIn(b"2061", clean)
+        self.assertIn(b"M 0 0 L 100 100", clean)
+        for invalid in (
+            raw.replace(b'd=""', b'd="" onclick="evil()"'),
+            raw.replace(b'transform="translate(10,0)"', b'transform="url(https://example.test)"'),
+            raw.replace(b'<path d="M 0 0 L 100 100"/>', b''),
+            raw.replace(b'd=""', b'd="M 0"'),
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(VectorRejected):
+                svg(invalid, generated=True)
+        with self.assertRaises(VectorRejected):
+            svg(raw, generated=False)
+
     def test_generated_svg_revalidated(self):
         with patch("epub_vector.run_worker", return_value=b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><script/></svg>') as worker:
             result, reason = normalize_visual({"media_type": "application/mathml+xml", "payload": MATH})
