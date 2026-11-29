@@ -1,5 +1,6 @@
 import contextlib
 import io
+import os
 import subprocess
 import sys
 import tempfile
@@ -16,6 +17,39 @@ class CIDriverTests(unittest.TestCase):
         self.stderr = io.StringIO()
         self.enterContext(contextlib.redirect_stdout(self.stdout))
         self.enterContext(contextlib.redirect_stderr(self.stderr))
+        self.enterContext(patch.dict(os.environ))
+        for key in ("NO_COLOR", "TERM", "GITHUB_ACTIONS"):
+            os.environ.pop(key, None)
+
+    def test_interactive_result_uses_green_or_red_and_resets(self):
+        for code, color, status in ((0, 32, "PASS"), (7, 31, "FAIL"), (130, 31, "FAIL")):
+            with self.subTest(code=code), patch.object(self.stdout, "isatty", return_value=True), \
+                    patch.object(ci.sys, "platform", "win32"), \
+                    patch.object(ci, "windows_vt", return_value=contextlib.nullcontext(True)) as enable:
+                self.stdout.seek(0)
+                self.stdout.truncate()
+                ci.print_result(code)
+                enable.assert_called_once_with(self.stdout)
+                self.assertEqual(self.stdout.getvalue(),
+                                 f"\x1b[{color}mRESULT: {status} (exit code {code})\x1b[0m\n")
+
+    def test_plain_output_for_redirected_or_unsupported_console(self):
+        ci.print_result(0)
+        with patch.object(self.stdout, "isatty", return_value=True), \
+                patch.object(ci.sys, "platform", "win32"), \
+                patch.object(ci, "windows_vt", return_value=contextlib.nullcontext(False)):
+            ci.print_result(1)
+        self.assertEqual(self.stdout.getvalue(), "RESULT: PASS (exit code 0)\nRESULT: FAIL (exit code 1)\n")
+
+    def test_color_opt_out_and_github_actions(self):
+        with patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}):
+            ci.print_result(0)
+            with patch.dict(os.environ, {"NO_COLOR": "1"}):
+                ci.print_result(1)
+            with patch.dict(os.environ, {"TERM": "dumb"}):
+                ci.print_result(130)
+        self.assertEqual(self.stdout.getvalue(), "\x1b[32mRESULT: PASS (exit code 0)\x1b[0m\n"
+                         "RESULT: FAIL (exit code 1)\nRESULT: FAIL (exit code 130)\n")
 
     def test_fresh_checkout_targets_pinned_commit_and_preserves_existing_edits(self):
         with tempfile.TemporaryDirectory() as directory:

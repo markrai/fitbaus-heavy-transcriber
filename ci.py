@@ -1,4 +1,6 @@
 import argparse
+from contextlib import contextmanager, nullcontext
+import os
 from pathlib import Path
 import re
 import shlex
@@ -113,6 +115,46 @@ def renderer_steps():
     ]
 
 
+@contextmanager
+def windows_vt(stream):
+    import ctypes
+    from ctypes import wintypes
+    import msvcrt
+
+    try:
+        handle = wintypes.HANDLE(msvcrt.get_osfhandle(stream.fileno()))
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        get_mode = kernel.GetConsoleMode
+        get_mode.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+        get_mode.restype = wintypes.BOOL
+        set_mode = kernel.SetConsoleMode
+        set_mode.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+        set_mode.restype = wintypes.BOOL
+        mode = wintypes.DWORD()
+        enabled = bool(get_mode(handle, ctypes.byref(mode))
+                       and set_mode(handle, mode.value | 0x0004))
+    except (OSError, ValueError, AttributeError):
+        enabled = False
+    try:
+        yield enabled
+    finally:
+        if enabled:
+            set_mode(handle, mode.value)
+
+
+def print_result(code):
+    line = f"RESULT: {'PASS' if code == 0 else 'FAIL'} (exit code {code})"
+    interactive = sys.stdout.isatty()
+    if os.environ.get("NO_COLOR") or os.environ.get("TERM") == "dumb" or (
+            not interactive and os.environ.get("GITHUB_ACTIONS") != "true"):
+        print(line)
+        return
+    support = windows_vt(sys.stdout) if interactive and sys.platform == "win32" else nullcontext(True)
+    with support as enabled:
+        color = "\x1b[32m" if code == 0 else "\x1b[31m"
+        print(f"{color}{line}\x1b[0m" if enabled else line, flush=True)
+
+
 def print_summary(suite, results, elapsed, code, reason):
     width = max(len(label) for label, _, _ in results)
     counts = {status: sum(row[1] == status for row in results) for status in ("PASS", "FAIL", "SKIP")}
@@ -127,7 +169,7 @@ def print_summary(suite, results, elapsed, code, reason):
     print(f"Elapsed: {elapsed:.2f}s")
     if reason:
         print(f"Failure: {reason}")
-    print(f"RESULT: {'PASS' if code == 0 else 'FAIL'} (exit code {code})")
+    print_result(code)
     print("=" * 72, flush=True)
 
 
