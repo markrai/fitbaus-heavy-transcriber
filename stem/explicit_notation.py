@@ -5,9 +5,9 @@ from .expression import Tree, structural_key
 from .notation_latex import to_latex
 from .parser import MAX_PARSE_CHARS, ParseError, parse_tokens
 from .tokenizer import Form, GREEK, Kind, POSTFIX_MODIFIERS, Token
-from .spoken_numbers import tokenize_explicit
+from .spoken_numbers import CALCULUS_QUANTITIES, tokenize_explicit
 
-NOTATION_VERSION = "explicit-notation-v7"
+NOTATION_VERSION = "explicit-notation-v8"
 NAMED_SYMBOL_RULE = "named_math_symbol"
 NAMED_SYMBOLS = frozenset(GREEK) | frozenset(name.capitalize() for name in GREEK) | {"hbar"}
 
@@ -56,7 +56,8 @@ def mass_energy_tokens(source, tokens):
 
 def has_explicit_marker(tokens):
     return any(
-        token.kind in EXPLICIT_MARKERS
+        (token.kind in EXPLICIT_MARKERS and not
+         (token.kind is Kind.FUNCTION and token.value in CALCULUS_QUANTITIES))
         or (token.kind is Kind.MODIFIER and token.value in POSTFIX_MODIFIERS)
         or (token.kind is Kind.SCOPE and token.value == "subscript")
         or (token.kind is Kind.WORD and token.value.lower() == "factorial")
@@ -81,6 +82,17 @@ def named_symbol_tokens(tokens):
             and parts[1].kind is Kind.SYMBOL and parts[1].value in ("r", "R"))
 
 
+def supported_calculus_context(tokens):
+    quantities = [t for t in tokens if t.kind is Kind.FUNCTION and t.value in CALCULUS_QUANTITIES]
+    if not quantities:
+        return True
+    if any(t.value == "d_quantity" for t in quantities):
+        return (any(t.kind is Kind.RELATION for t in tokens)
+                and (len(quantities) >= 2 or any(t.kind is Kind.FUNCTION and
+                     t.value == "differential" for t in tokens)))
+    return True
+
+
 def recognize_explicit(source: str) -> ExplicitNotation | None:
     if not isinstance(source, str) or len(source) > MAX_PARSE_CHARS:
         raise ValueError("Invalid explicit notation source")
@@ -98,6 +110,8 @@ def recognize_explicit(source: str) -> ExplicitNotation | None:
         if canonical is not None:
             tree = parse_tokens(text, canonical, explicit_notation=True)
             return ExplicitNotation(start, start + len(text), text, tree, MASS_ENERGY_MARKER)
+        if not supported_calculus_context(tokens):
+            return None
         named = named_symbol_tokens(tokens)
         if not named and not has_explicit_marker(tokens):
             return None

@@ -41,6 +41,9 @@ class Function(str, Enum):
     CBRT = "cbrt"
     ABS = "abs"
     DIFFERENTIAL = "differential"
+    DIFFERENTIAL_QUANTITY = "d_quantity"
+    DELTA_QUANTITY = "delta_quantity"
+    UPPER_DELTA_QUANTITY = "Delta_quantity"
     ROOT_N = "root_n"
     ROOT_4 = "root_4"
     ROOT_5 = "root_5"
@@ -230,6 +233,11 @@ def validate(tree: Tree, source: str) -> Validation:
         elif kind is Call:
             if type(node.function) is not Function:
                 raise ValueError("Unsupported function")
+            if node.function in (Function.DIFFERENTIAL_QUANTITY, Function.DELTA_QUANTITY,
+                                 Function.UPPER_DELTA_QUANTITY):
+                if (type(node.argument) is not Symbol or len(node.argument.name) != 1
+                        or not node.argument.name.isascii() or not node.argument.name.isalpha()):
+                    raise ValueError("Unsupported calculus quantity")
             children = (node.argument,)
         elif kind is Postfix:
             if type(node.op) is not PostfixOp or (node.op is PostfixOp.DEGREES and type(node.operand) is not Number) or (node.op is not PostfixOp.DEGREES and type(node.operand) not in (Symbol, Subscript)):

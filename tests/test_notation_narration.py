@@ -219,6 +219,30 @@ class NarrationNotationTests(unittest.TestCase):
             with self.subTest(source=source):
                 self.assertEqual(self.pairs(source), [])
 
+    def test_calculus_quantities_from_measurement(self):
+        for source, spoken, tex in (
+            ("The differential equation dA equals 2 pi r dr.", "dA equals 2 pi r dr",
+             r"dA=2\pi rdr"),
+            ("In essence, our rectangular approximation delta A is approximately equal to 2x delta y",
+             "delta A is approximately equal to 2x delta y", r"\delta A\approx2x\delta y"),
+            ("The Pythagorean relation gives delta L squared is approximately equal to delta X squared plus delta Y squared.",
+             "delta L squared is approximately equal to delta X squared plus delta Y squared",
+             r"\left(\delta L\right)^{2}\approx\left(\delta X\right)^{2}+\left(\delta Y\right)^{2}"),
+            ("We get dL squared equals dx squared plus dy squared.",
+             "dL squared equals dx squared plus dy squared",
+             r"\left(dL\right)^{2}=\left(dx\right)^{2}+\left(dy\right)^{2}"),
+            ("So we can rewrite our equation as dA equals d of four-thirds x cubed.",
+             "dA equals d of four-thirds x cubed", r"dA=d\left(\frac{4}{3}x^{3}\right)"),
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(self.pairs(source), [(spoken, tex)])
+        for source in ("The river delta.", "Delta Airlines.", "We use 2dL of water.",
+                       "The value equals 2dL.", "We have dV equals zero.",
+                       "A delta wing aircraft.", "differential of x plus y.",
+                       "d of 2 pi r-h plus 2 pi r-squared equals 0."):
+            with self.subTest(source=source):
+                self.assertEqual(self.pairs(source), [])
+
     def test_bounds_and_determinism(self):
         for source in (None, 4, "x" * 32769, "x\x00", "\ud800"):
             with self.subTest(source_type=type(source).__name__), self.assertRaises(ValueError):

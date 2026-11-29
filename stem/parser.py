@@ -5,7 +5,7 @@ from .expression import (
     Postfix, PostfixOp, Relation, RelationOp, Span, Subscript, Symbol, Tree, Unary, UnaryOp, validate,
 )
 from .tokenizer import Form, Kind, POSTFIX_MODIFIERS, tokenize
-from .spoken_numbers import TRIG_FUNCTIONS
+from .spoken_numbers import TRIG_FUNCTIONS, CALCULUS_QUANTITIES, latin_variable
 
 PARSER_VERSION = "restricted-math-v1"
 MAX_PARSE_CHARS = 4096
@@ -31,6 +31,10 @@ def span(left, right):
 
 def token_span(token):
     return Span(token.start, token.end)
+
+
+def calculus_quantity(node):
+    return type(node) is Call and node.function.value in CALCULUS_QUANTITIES
 
 
 class _Parser:
@@ -114,12 +118,14 @@ class _Parser:
                              or (token.kind == Kind.GROUP and token.value == "(")))
             if self.explicit_notation and token is not None and token.kind is Kind.SYMBOL:
                 juxtaposed = (type(left) in (Number, Fraction, Symbol, Power, Subscript)
+                              or calculus_quantity(left)
                               or (type(left) is Binary and left.op is BinaryOp.MULTIPLY))
                 implicit = implicit or juxtaposed
             if self.explicit_notation and token is not None:
                 coefficient = (type(left) in (Number, Fraction, Symbol, Power, Subscript)
+                               or calculus_quantity(left)
                                or (type(left) is Binary and left.op is BinaryOp.MULTIPLY))
-                if coefficient and token.kind is Kind.FUNCTION and token.value in TRIG_FUNCTIONS:
+                if coefficient and token.kind is Kind.FUNCTION and token.value in (TRIG_FUNCTIONS | CALCULUS_QUANTITIES):
                     implicit = True
                 elif coefficient and self.is_token(Kind.SCOPE, "trig_product_separator"):
                     self.take()
@@ -138,7 +144,8 @@ class _Parser:
             if spoken_division or (current_division and count):
                 raise ParseError("ambiguous_spoken_fraction")
             right = self.unary()
-            if current_division and type(right) not in (Number, Symbol, Group, Subscript):
+            if (current_division and type(right) not in (Number, Symbol, Group, Subscript)
+                    and not (self.explicit_notation and calculus_quantity(right))):
                 raise ParseError("ambiguous_spoken_denominator")
             left = Binary(span(left, right), op, left, right)
             count += 1
@@ -317,6 +324,12 @@ class _Parser:
             return self.group()
         if self.is_token(Kind.FUNCTION):
             token = self.take()
+            if self.explicit_notation and token.value in CALCULUS_QUANTITIES:
+                variable = self.require(Kind.SYMBOL)
+                if not latin_variable(variable):
+                    raise ParseError("expected_calculus_variable")
+                argument = Symbol(token_span(variable), variable.value)
+                return Call(Span(token.start, variable.end), Function(token.value), argument)
             if self.explicit_notation and token.value == "differential":
                 return self.differential(token)
             if self.explicit_notation and token.value in TRIG_FUNCTIONS:
