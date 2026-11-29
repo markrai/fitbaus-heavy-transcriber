@@ -5,16 +5,17 @@ from transcriber.contract import Cue, TranscriptWindow
 
 from .explicit_notation import MASS_ENERGY, NAMED_SYMBOL_RULE, NAMED_SYMBOLS, recognize_explicit
 from .parser import MAX_PARSE_CHARS, ORDINAL_POWERS
-from .tokenizer import Form, Kind, MAX_SOURCE_CHARS, POSTFIX_MODIFIERS, tokenize
+from .tokenizer import Form, Kind, MAX_SOURCE_CHARS, POSTFIX_MODIFIERS
+from .spoken_numbers import NUMERIC_TAIL_WORDS, tokenize_explicit
 
-NARRATION_NOTATION_VERSION = "explicit-narration-v3"
+NARRATION_NOTATION_VERSION = "explicit-narration-v4"
 MAX_JOIN_CUES = 3
 MAX_GAP_MS = 1000
 MAX_JOIN_DURATION_MS = 30000
 MAX_JOIN_CHARS = 3602
 
 MATH_KINDS = frozenset({
-    Kind.NUMBER, Kind.SYMBOL, Kind.OPERATOR, Kind.RELATION, Kind.POWER,
+    Kind.NUMBER, Kind.FRACTION, Kind.NUMERIC_INVALID, Kind.SYMBOL, Kind.OPERATOR, Kind.RELATION, Kind.POWER,
     Kind.POWER_HINT, Kind.EXPONENT, Kind.SUBSCRIPT, Kind.FUNCTION,
     Kind.GROUP, Kind.SCOPE, Kind.MODIFIER,
 })
@@ -100,7 +101,7 @@ def mathematical(token, previous):
 
 
 def significant(source):
-    return tuple(t for t in tokenize(source, expanded=True) if t.kind is not Kind.WHITESPACE)
+    return tuple(t for t in tokenize_explicit(source) if t.kind is not Kind.WHITESPACE)
 
 
 def starts_continuation(token):
@@ -157,7 +158,9 @@ def prose_collision(run, before, after):
             return True
     if after is not None and after.kind is Kind.WORD:
         tail = after.value.lower()
-        if tail in PARTIAL_WORDS:
+        if tail in PARTIAL_WORDS or tail in NUMERIC_TAIL_WORDS:
+            return True
+        if tail == "of" and last.kind in (Kind.NUMBER, Kind.FRACTION):
             return True
         if word(last, "square") and tail in ("meter", "meters", "metre", "metres", "feet", "foot", "inch", "inches", "mile", "miles", "centimeter", "centimeters", "kilometer", "kilometers"):
             return True
@@ -201,6 +204,18 @@ def named_symbol_context(source, tokens, first, last):
     return named.value.lower() in UNAMBIGUOUS_NAMES
 
 
+def fraction_context(source, run):
+    if not any(t.kind is Kind.FRACTION for t in run):
+        return True
+    if any(t.kind in (Kind.RELATION, Kind.SYMBOL, Kind.FUNCTION, Kind.EXPONENT,
+                      Kind.POWER, Kind.POWER_HINT) for t in run):
+        return True
+    if sum(t.kind in (Kind.NUMBER, Kind.FRACTION) for t in run) > 1:
+        return True
+    prefix = source[max(0, run[0].start - 60):run[0].start].lower()
+    return re.search(r"\b(?:fraction|ratio)\s*$", prefix) is not None
+
+
 def degree_context(source, run):
     if not any(t.kind is Kind.MODIFIER and t.value == "degrees" and t.form is Form.SPOKEN
                for t in run):
@@ -230,12 +245,22 @@ def recognize_narration(source: str) -> tuple[NarrationNotation, ...]:
         before = tokens[first - 1] if first else None
         after = tokens[last] if last < len(tokens) else None
         start, end = run[0].start, run[-1].end
-        if (end - start <= MAX_PARSE_CHARS
+        numeric_punctuation = (after is not None and after.source_text in (",", ".", ":")
+                               and last < len(tokens) - 1 and tokens[last + 1].kind is Kind.NUMBER
+                               and run[-1].kind is Kind.NUMBER and after.start == end
+                               and (after.source_text in (",", ":") or after.end == tokens[last + 1].start))
+        numeric_suffix = (first >= 2 and before is not None and before.source_text in (",", ".", ":")
+                          and tokens[first - 2].kind is Kind.NUMBER and tokens[first - 2].end == before.start
+                          and run[0].kind is Kind.NUMBER
+                          and (before.source_text in (",", ":") or before.end == start))
+        numeric_unit = (after is not None and after.source_text in ("%", "‰", "‱")
+                        and run[-1].kind in (Kind.NUMBER, Kind.FRACTION))
+        if (end - start <= MAX_PARSE_CHARS and not (numeric_punctuation or numeric_suffix or numeric_unit)
                 and not punctuation_continuation(tokens, first, last)
                 and not prose_collision(run, before, after)):
             candidate = source[start:end]
             result = recognize_explicit(candidate)
-            if (result is not None and degree_context(source, run)
+            if (result is not None and degree_context(source, run) and fraction_context(source, run)
                     and (result.rule != NAMED_SYMBOL_RULE
                                        or named_symbol_context(source, tokens, first, last))):
                 try:
@@ -255,6 +280,9 @@ def linked(left, right, left_tokens, right_tokens):
         return False
     last, first = left_tokens[-1], right_tokens[0]
     if starts_continuation(first) or ends_continuation(last):
+        return True
+    if (last.kind in (Kind.NUMBER, Kind.FRACTION, Kind.NUMERIC_INVALID)
+            and first.source_text.lower() in NUMERIC_TAIL_WORDS):
         return True
     if MASS_PREFIX.search(lhs) and MASS_C.match(rhs):
         return True

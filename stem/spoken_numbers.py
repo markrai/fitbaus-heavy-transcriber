@@ -1,0 +1,252 @@
+import re
+
+from .tokenizer import Form, Kind, NUMBERS, Token, tokenize
+
+SMALL = {word: i for i, word in enumerate(NUMBERS)}
+TENS = {word: i * 10 for i, word in enumerate(
+    "twenty thirty forty fifty sixty seventy eighty ninety".split(), 2)}
+SCALES = {"thousand": 1000, "million": 1000000, "billion": 1000000000,
+          "trillion": 1000000000000}
+FRACTIONS = {
+    "half": (2, False), "halves": (2, True),
+    "quarter": (4, False), "quarters": (4, True),
+    **{word + suffix: (n, bool(suffix))
+       for n, word in ((3, "third"), (4, "fourth"), (5, "fifth"),
+                       (6, "sixth"), (7, "seventh"), (8, "eighth"), (9, "ninth"),
+                       (10, "tenth"), (100, "hundredth"), (1000, "thousandth"))
+       for suffix in ("", "s")},
+}
+NUMBER_WORDS = frozenset(SMALL) | frozenset(TENS) | frozenset(SCALES) | {"hundred", "point"}
+NUMERIC_TAIL_WORDS = frozenset(SCALES) | frozenset(FRACTIONS) | {
+    "hundred", "point", "quadrillion", "quintillion", "dozen", "dozens",
+    "percent", "percentage", "percentages", "per", "cent", "thousandths",
+    "millionth", "millionths", "billionth", "billionths", "decimal", "decimals",
+}
+HYPHENS = frozenset("-‐‑")
+GROUPED = re.compile(r"[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?")
+DIGITS = re.compile(r"[0-9]+")
+DECIMAL = re.compile(r"[0-9]+(?:\.[0-9]+)?")
+MAX_INTEGER = 999999999999999
+MAX_DECIMAL_DIGITS = 32
+SCIENTIFIC = re.compile(r"[eE][+-]?[0-9]+(?![\w.])")
+
+
+def unit(word):
+    if word in SMALL and SMALL[word] < 10:
+        return SMALL[word]
+    if len(word) == 1 and DIGITS.fullmatch(word):
+        return int(word)
+    return None
+
+
+def under_hundred(words):
+    if len(words) == 1:
+        if words[0] in SMALL:
+            return SMALL[words[0]]
+        if words[0] in TENS:
+            return TENS[words[0]]
+        if DIGITS.fullmatch(words[0]) and len(words[0]) <= 2:
+            return int(words[0])
+    if len(words) == 2 and words[0] in TENS:
+        digit = unit(words[1])
+        if digit is not None and digit > 0:
+            return TENS[words[0]] + digit
+    raise ValueError("invalid spoken number")
+
+
+def under_thousand(words):
+    if len(words) >= 2 and words[1] == "hundred":
+        digit = unit(words[0])
+        if not digit:
+            raise ValueError("invalid hundred")
+        rest = words[2:]
+        if rest and rest[0] == "and":
+            rest = rest[1:]
+            if not rest:
+                raise ValueError("dangling conjunction")
+        return digit * 100 + (under_hundred(rest) if rest else 0)
+    return under_hundred(words)
+
+
+def integer(words):
+    if len(words) == 1 and DIGITS.fullmatch(words[0]):
+        if len(words[0]) > 15:
+            raise ValueError("spoken integer limit")
+        return int(words[0])
+    total, previous, start = 0, MAX_INTEGER + 1, 0
+    for i, word in enumerate(words):
+        if word not in SCALES:
+            continue
+        scale = SCALES[word]
+        group = under_thousand(words[start:i])
+        if not group or scale >= previous:
+            raise ValueError("invalid scale order")
+        total += group * scale
+        previous, start = scale, i + 1
+    rest = words[start:]
+    if rest and rest[0] == "and" and total:
+        rest = rest[1:]
+        if not rest:
+            raise ValueError("dangling conjunction")
+    if rest:
+        total += under_thousand(rest)
+    elif not total:
+        raise ValueError("missing integer")
+    if total > MAX_INTEGER:
+        raise ValueError("spoken integer limit")
+    return total
+
+
+def normalized_value(words):
+    if len(words) == 1 and DECIMAL.fullmatch(words[0]):
+        return Kind.NUMBER, words[0]
+    if words[-1] in FRACTIONS:
+        denominator, plural = FRACTIONS[words[-1]]
+        numerator = integer(words[:-1])
+        if numerator < 1 or numerator > 9999 or plural != (numerator != 1):
+            raise ValueError("invalid fraction")
+        return Kind.FRACTION, f"{numerator}/{denominator}"
+    if "point" in words:
+        if words.count("point") != 1:
+            raise ValueError("repeated decimal point")
+        point = words.index("point")
+        whole = integer(words[:point]) if point else 0
+        digits = []
+        for word in words[point + 1:]:
+            if word in SMALL and SMALL[word] < 10:
+                digits.append(str(SMALL[word]))
+            elif DIGITS.fullmatch(word):
+                digits.append(word)
+            else:
+                raise ValueError("decimal digits required")
+        tail = "".join(digits)
+        if not 1 <= len(tail) <= MAX_DECIMAL_DIGITS:
+            raise ValueError("decimal precision limit")
+        return Kind.NUMBER, f"{whole}.{tail}"
+    return Kind.NUMBER, str(integer(words))
+
+
+def numeric_word(token):
+    return token.source_text.lower()
+
+
+def numeric_part(token):
+    return token.kind is Kind.NUMBER or numeric_word(token) in NUMBER_WORDS or numeric_word(token) in FRACTIONS
+
+
+def horizontal_gap(source, left, right):
+    return all(c in " \t" for c in source[left.end:right.start])
+
+
+def tokenize_explicit(source):
+    raw = tokenize(source, expanded=True)
+    significant = tuple(t for t in raw if t.kind is not Kind.WHITESPACE)
+    merged = []
+    i = 0
+    while i < len(significant):
+        first = significant[i]
+        leading_point = (numeric_word(first) == "point" and i + 1 < len(significant)
+                         and significant[i + 1].kind is Kind.NUMBER
+                         and horizontal_gap(source, first, significant[i + 1]))
+        if first.kind is not Kind.NUMBER and not leading_point:
+            merged.append(first)
+            i += 1
+            continue
+        j = i + 1
+        if first.kind is Kind.NUMBER and first.form is Form.SYMBOLIC:
+            scientific = SCIENTIFIC.match(source, first.end)
+            if scientific is not None:
+                end = scientific.end()
+                while j < len(significant) and significant[j].end <= end:
+                    j += 1
+                if significant[j - 1].end == end:
+                    literal = source[first.start:end]
+                    merged.append(Token(Kind.NUMERIC_INVALID, literal, Form.SYMBOLIC,
+                                        first.start, end, literal))
+                    i = j
+                    continue
+                j = i + 1
+        if first.kind is Kind.NUMBER and first.form is Form.SYMBOLIC:
+            while (j + 1 < len(significant)
+                   and significant[j].source_text in (",", ".")
+                   and significant[j + 1].kind is Kind.NUMBER
+                   and significant[j].start == significant[j - 1].end
+                   and significant[j + 1].start == significant[j].end):
+                j += 2
+        if j > i + 1:
+            end = significant[j - 1].end
+            literal = source[first.start:end]
+            kind, value = ((Kind.NUMBER, literal.replace(",", "")) if GROUPED.fullmatch(literal)
+                           else (Kind.NUMERIC_INVALID, literal))
+            merged.append(Token(kind, value, Form.SYMBOLIC, first.start, end, literal))
+            i = j
+            continue
+        words = [numeric_word(first)]
+        while j < len(significant):
+            left, current = significant[j - 1], significant[j]
+            word = numeric_word(current)
+            if (word in HYPHENS and j + 1 < len(significant)
+                    and left.end == current.start and current.end == significant[j + 1].start):
+                following = numeric_word(significant[j + 1])
+                if ((words[-1] in TENS and unit(following) not in (None, 0))
+                        or following in FRACTIONS):
+                    words.append(following)
+                    j += 2
+                    continue
+            if not horizontal_gap(source, left, current):
+                break
+            if word == "and" and j + 1 < len(significant):
+                next_token = significant[j + 1]
+                following = numeric_word(next_token)
+                if not horizontal_gap(source, current, next_token):
+                    break
+                if (following in FRACTIONS or (following == "a" and j + 2 < len(significant)
+                        and horizontal_gap(source, next_token, significant[j + 2])
+                        and numeric_word(significant[j + 2]) in FRACTIONS)):
+                    words.append("and")
+                    j += 1
+                    if following == "a":
+                        words.append("a")
+                        j += 1
+                    continue
+                if (any(w == "hundred" or w in SCALES for w in words)
+                        and next_token.kind is Kind.NUMBER):
+                    words.append("and")
+                    j += 1
+                    continue
+                if (next_token.kind is Kind.NUMBER and j + 2 < len(significant)
+                        and horizontal_gap(source, next_token, significant[j + 2])
+                        and (numeric_word(significant[j + 2]) in FRACTIONS
+                             or (significant[j + 2].kind is Kind.OPERATOR
+                                 and significant[j + 2].value == "/"))):
+                    words.append("and")
+                    j += 1
+                    continue
+                break
+            if not numeric_part(current):
+                break
+            words.append(word)
+            j += 1
+        if j == i + 1 and first.kind is Kind.NUMBER:
+            merged.append(first)
+            i = j
+            continue
+        end = significant[j - 1].end
+        literal = source[first.start:end]
+        try:
+            kind, value = normalized_value(words)
+        except ValueError:
+            kind, value = Kind.NUMERIC_INVALID, literal
+        merged.append(Token(kind, value, Form.SPOKEN, first.start, end, literal))
+        i = j
+    result = []
+    cursor = 0
+    for token in merged:
+        if token.start > cursor:
+            result.append(Token(Kind.WHITESPACE, source[cursor:token.start], Form.RAW,
+                                cursor, token.start, source[cursor:token.start]))
+        result.append(token)
+        cursor = token.end
+    if cursor < len(source):
+        result.append(Token(Kind.WHITESPACE, source[cursor:], Form.RAW, cursor, len(source), source[cursor:]))
+    return tuple(result)

@@ -1,11 +1,11 @@
 from .dictionary import validate_latex
 from .expression import (
-    Binary, BinaryOp, Call, Factorial, Function, Group, Number, Power,
+    Binary, BinaryOp, Call, Factorial, Fraction, Function, Group, Number, Power,
     Postfix, PostfixOp, Relation, RelationOp, Subscript, Symbol, Tree, Unary, UnaryOp, validate,
 )
 from .tokenizer import GREEK
 
-LATEX_VERSION = "explicit-ast-latex-v2"
+LATEX_VERSION = "explicit-ast-latex-v3"
 
 LOWER_GREEK = {name: "\\" + name for name in GREEK if name != "omicron"}
 LOWER_GREEK["omicron"] = "o"
@@ -85,6 +85,8 @@ def to_latex(tree: Tree, source: str) -> str:
         kind = type(node)
         if kind is Number:
             return node.value
+        if kind is Fraction:
+            return r"\frac{" + str(node.numerator) + "}{" + str(node.denominator) + "}"
         if kind is Symbol:
             return SYMBOL_TEX.get(node.name, node.name)
         if kind is Group:

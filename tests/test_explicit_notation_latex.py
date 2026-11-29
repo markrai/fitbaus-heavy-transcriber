@@ -65,6 +65,38 @@ class ExplicitNotationLatexTests(unittest.TestCase):
                        "fourth root of x squared", "sine squared theta plus y", "x degrees", "two prime"):
             self.assertIsNone(recognize_explicit(source), source)
 
+    def test_spoken_numbers_and_fractions(self):
+        for spoken, expected in (
+            ("x equals one hundred", "x=100"),
+            ("x equals one hundred and twenty-three", "x=123"),
+            ("x equals two million three hundred thousand and five", "x=2300005"),
+            ("pi equals three point one four one five nine", r"\pi=3.14159"),
+            ("x equals zero point zero two", "x=0.02"),
+            ("x equals point five", "x=0.5"),
+            ("x equals three point 14", "x=3.14"),
+            ("x equals 1,234,567.25", "x=1234567.25"),
+            ("x equals one half", r"x=\frac{1}{2}"),
+            ("x equals three quarters", r"x=\frac{3}{4}"),
+            ("x equals one-half plus two thirds", r"x=\frac{1}{2}+\frac{2}{3}"),
+            ("two fifths", r"\frac{2}{5}"),
+            ("ten to the minus twenty-three", "10^{-23}"),
+            ("forty-five degrees", r"45^{\circ}"),
+            ("twenty five pi", r"25\pi"),
+        ):
+            with self.subTest(spoken=spoken):
+                result = recognize_explicit(spoken)
+                self.assertIsNotNone(result)
+                self.assertEqual(result.latex(), expected)
+                self.assertEqual(result.source_text, spoken)
+        for source in ("x equals three point", "x equals three point fourteen",
+                       "x equals one and a half", "x equals one and two thirds",
+                       "x equals two third", "x equals one halves",
+                       "x equals two hundred hundred", "x equals one thousand million",
+                       "x equals two three", "x equals 1,00", "x equals 3.14.15",
+                       "x equals one percent", "x equals one half of y",
+                       "x equals one and 1/2", "x equals 1e-3", "x equals 1E3", "x equals 1%"):
+            self.assertIsNone(recognize_explicit(source), source)
+
     def test_precedence_groups_and_fraction_scope(self):
         for source, expected in (
             ("a+b*c", r"a+b\times c"),
