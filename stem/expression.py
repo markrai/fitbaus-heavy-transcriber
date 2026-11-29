@@ -40,6 +40,7 @@ class Function(str, Enum):
     SQRT = "sqrt"
     CBRT = "cbrt"
     ABS = "abs"
+    DIFFERENTIAL = "differential"
     ROOT_N = "root_n"
     ROOT_4 = "root_4"
     ROOT_5 = "root_5"

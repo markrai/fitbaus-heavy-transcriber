@@ -6,9 +6,9 @@ from transcriber.contract import Cue, TranscriptWindow
 from .explicit_notation import MASS_ENERGY, NAMED_SYMBOL_RULE, NAMED_SYMBOLS, recognize_explicit
 from .parser import MAX_PARSE_CHARS, EXPLICIT_ORDINALS, SYMBOLIC_ORDINALS
 from .tokenizer import Form, Kind, MAX_SOURCE_CHARS, POSTFIX_MODIFIERS
-from .spoken_numbers import NUMERIC_TAIL_WORDS, compact_variables, tokenize_explicit
+from .spoken_numbers import NUMERIC_TAIL_WORDS, compact_variables, tokenize_explicit, trig_token
 
-NARRATION_NOTATION_VERSION = "explicit-narration-v6"
+NARRATION_NOTATION_VERSION = "explicit-narration-v7"
 MAX_JOIN_CUES = 3
 MAX_GAP_MS = 1000
 MAX_JOIN_DURATION_MS = 30000
@@ -232,7 +232,7 @@ def degree_context(source, run):
         return True
     prefix = source[max(0, run[0].start - 80):run[0].start].lower()
     return (re.search(r"\b(?:angle|angles|rotation|rotate|turn|bearing|triangle)\b", prefix) is not None
-            or any(t.kind is Kind.RELATION for t in run))
+            or any(t.kind is Kind.RELATION or trig_token(t) for t in run))
 
 
 def compact_tail(run):
@@ -315,6 +315,10 @@ def linked(left, right, left_tokens, right_tokens):
     last, first = left_tokens[-1], right_tokens[0]
     if starts_continuation(first) or ends_continuation(last):
         return True
+    if not lhs.endswith(SENTENCE_END) and trig_token(first):
+        tail = left_tokens[:-1] if last.source_text == "," else left_tokens
+        if compact_tail(tail) and any(t.kind is Kind.RELATION for t in tail):
+            return True
     if (last.kind in (Kind.NUMBER, Kind.FRACTION, Kind.NUMERIC_INVALID)
             and first.source_text.lower() in NUMERIC_TAIL_WORDS):
         return True

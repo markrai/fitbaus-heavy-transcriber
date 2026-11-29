@@ -5,6 +5,7 @@ from .expression import (
     Postfix, PostfixOp, Relation, RelationOp, Span, Subscript, Symbol, Tree, Unary, UnaryOp, validate,
 )
 from .tokenizer import Form, Kind, POSTFIX_MODIFIERS, tokenize
+from .spoken_numbers import TRIG_FUNCTIONS
 
 PARSER_VERSION = "restricted-math-v1"
 MAX_PARSE_CHARS = 4096
@@ -115,6 +116,17 @@ class _Parser:
                 juxtaposed = (type(left) in (Number, Fraction, Symbol, Power, Subscript)
                               or (type(left) is Binary and left.op is BinaryOp.MULTIPLY))
                 implicit = implicit or juxtaposed
+            if self.explicit_notation and token is not None:
+                coefficient = (type(left) in (Number, Fraction, Symbol, Power, Subscript)
+                               or (type(left) is Binary and left.op is BinaryOp.MULTIPLY))
+                if coefficient and token.kind is Kind.FUNCTION and token.value in TRIG_FUNCTIONS:
+                    implicit = True
+                elif coefficient and self.is_token(Kind.SCOPE, "trig_product_separator"):
+                    self.take()
+                    token = self.peek()
+                    if token is None or token.kind is not Kind.FUNCTION or token.value not in TRIG_FUNCTIONS:
+                        raise ParseError("expected_trigonometric_factor")
+                    implicit = True
             if implicit:
                 op = BinaryOp.MULTIPLY
                 current_division = False
@@ -282,6 +294,22 @@ class _Parser:
         closing = self.require(Kind.GROUP, ")" if opening.value == "(" else "]")
         return Group(Span(opening.start, closing.end), operand)
 
+    def differential(self, token):
+        with self.nested():
+            if self.is_token(Kind.GROUP, "(") or self.is_token(Kind.GROUP, "["):
+                argument = self.group()
+            elif self.is_token(Kind.SCOPE, "quantity"):
+                argument = self.quantity()
+            else:
+                argument, division = self.product()
+                if division or not self.boundary():
+                    raise ParseError("ambiguous_differential_argument")
+                if (type(argument) in (Symbol, Number, Fraction)
+                        and token.source_text.startswith("d ")
+                        and not self.is_token(Kind.RELATION)):
+                    raise ParseError("ambiguous_differential_symbol")
+        return Call(Span(token.start, argument.span.end), Function.DIFFERENTIAL, argument)
+
     def atom(self):
         if self.explicit_notation and self.is_token(Kind.SCOPE, "quantity"):
             return self.quantity()
@@ -289,6 +317,13 @@ class _Parser:
             return self.group()
         if self.is_token(Kind.FUNCTION):
             token = self.take()
+            if self.explicit_notation and token.value == "differential":
+                return self.differential(token)
+            if self.explicit_notation and token.value in TRIG_FUNCTIONS:
+                if self.is_token(Kind.SCOPE, "trig_argument_separator"):
+                    self.take()
+                    if not self.is_token(Kind.MODIFIER):
+                        raise ParseError("expected_explicit_angle_symbol")
             explicit_of = self.word("of")
             if explicit_of:
                 self.take()
@@ -307,6 +342,12 @@ class _Parser:
                     exponent = self.take()
                     argument = Power(Span(argument.span.start, exponent.end), argument,
                                      Number(token_span(exponent), exponent.value))
+                if (self.explicit_notation and token.value in TRIG_FUNCTIONS
+                        and self.is_token(Kind.MODIFIER, "degrees")):
+                    marker = self.take()
+                    if type(argument) is not Number:
+                        raise ParseError("ambiguous_angular_argument")
+                    argument = Postfix(Span(argument.span.start, marker.end), PostfixOp.DEGREES, argument)
                 if not self.boundary():
                     raise ParseError("ambiguous_function_argument")
             return Call(Span(token.start, argument.span.end), Function(token.value), argument)

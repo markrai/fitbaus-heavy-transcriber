@@ -174,6 +174,94 @@ def expand_compact_products(source, tokens):
     return result
 
 
+TRIG_FUNCTIONS = frozenset({"sin", "cos", "tan", "sin2", "cos2", "tan2",
+                            "sin3", "cos3", "tan3"})
+
+
+def trig_token(token):
+    return token.kind is Kind.FUNCTION and token.value in TRIG_FUNCTIONS
+
+
+def compact_coefficient(tokens, index):
+    if index < 3:
+        return False
+    number, first, second = tokens[index - 3:index]
+    return (number.kind is Kind.NUMBER and number.form is Form.SYMBOLIC
+            and first.kind is Kind.SYMBOL and second.kind is Kind.SYMBOL
+            and len(first.source_text) == len(second.source_text) == 1
+            and number.end == first.start and first.end == second.start)
+
+
+def equation_product(tokens, index):
+    if not compact_coefficient(tokens, index) or index < 4:
+        return False
+    operator = tokens[index - 4]
+    if operator.kind is not Kind.OPERATOR or operator.value not in ("+", "-", "*", "dot"):
+        return False
+    for token in reversed(tokens[:index - 4]):
+        if token.kind is Kind.RELATION:
+            return True
+        if token.kind in (Kind.PUNCTUATION, Kind.UNKNOWN, Kind.WORD, Kind.NUMERIC_INVALID):
+            return False
+    return False
+
+
+def normalize_function_tokens(source, tokens):
+    result = []
+    i = 0
+    while i < len(tokens):
+        token = tokens[i]
+        following = tokens[i + 1] if i + 1 < len(tokens) else None
+        if (following is not None and token.source_text in ("d", "differential", "Differential")
+                and following.kind is Kind.WORD and following.value.lower() == "of"
+                and horizontal_gap(source, token, following)):
+            result.append(Token(Kind.FUNCTION, "differential", Form.SPOKEN, token.start,
+                                following.end, source[token.start:following.end]))
+            i += 2
+            continue
+        if (token.source_text == "," and following is not None and trig_token(following)
+                and equation_product(tokens, i) and horizontal_gap(source, token, following)):
+            argument_index = i + 2
+            argument_comma = argument_index < len(tokens) and tokens[argument_index].source_text == ","
+            if argument_comma:
+                argument_index += 1
+            if (argument_index + 1 < len(tokens)
+                    and tokens[argument_index].kind is Kind.MODIFIER
+                    and tokens[argument_index].value in ("uppercase", "lowercase")
+                    and tokens[argument_index + 1].kind is Kind.SYMBOL
+                    and all(horizontal_gap(source, left, right)
+                            for left, right in zip(tokens[i:argument_index + 1],
+                                                   tokens[i + 1:argument_index + 2]))):
+                result.append(Token(Kind.SCOPE, "trig_product_separator", Form.SPOKEN,
+                                    token.start, token.end, token.source_text))
+                result.append(following)
+                if argument_comma:
+                    comma = tokens[i + 2]
+                    result.append(Token(Kind.SCOPE, "trig_argument_separator", Form.SPOKEN,
+                                        comma.start, comma.end, comma.source_text))
+                i = argument_index
+                continue
+        if (token.kind is Kind.WORD and token.value.lower() == "is"
+                and following is not None and following.kind is Kind.WORD
+                and following.value.lower() == "about" and i >= 3
+                and i + 2 < len(tokens) and tokens[i + 2].kind is Kind.NUMBER
+                and tokens[i - 1].kind is Kind.MODIFIER and tokens[i - 1].value == "degrees"
+                and tokens[i - 2].kind is Kind.NUMBER
+                and (trig_token(tokens[i - 3]) or (i >= 4
+                     and tokens[i - 3].kind is Kind.WORD and tokens[i - 3].value.lower() == "of"
+                     and trig_token(tokens[i - 4])))
+                and horizontal_gap(source, tokens[i - 1], token)
+                and horizontal_gap(source, token, following)
+                and horizontal_gap(source, following, tokens[i + 2])):
+            result.append(Token(Kind.RELATION, "approx", Form.SPOKEN, token.start,
+                                following.end, source[token.start:following.end]))
+            i += 2
+            continue
+        result.append(token)
+        i += 1
+    return result
+
+
 def tokenize_explicit(source):
     raw = tokenize(source, expanded=True)
     significant = tuple(t for t in raw if t.kind is not Kind.WHITESPACE)
@@ -277,7 +365,7 @@ def tokenize_explicit(source):
         i = j
     result = []
     cursor = 0
-    for token in expand_compact_products(source, merged):
+    for token in normalize_function_tokens(source, expand_compact_products(source, merged)):
         if token.start > cursor:
             result.append(Token(Kind.WHITESPACE, source[cursor:token.start], Form.RAW,
                                 cursor, token.start, source[cursor:token.start]))
