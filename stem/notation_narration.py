@@ -3,11 +3,11 @@ import re
 
 from transcriber.contract import Cue, TranscriptWindow
 
-from .explicit_notation import MASS_ENERGY, recognize_explicit
+from .explicit_notation import MASS_ENERGY, NAMED_SYMBOL_RULE, NAMED_SYMBOLS, recognize_explicit
 from .parser import MAX_PARSE_CHARS, ORDINAL_POWERS
 from .tokenizer import Form, Kind, MAX_SOURCE_CHARS, tokenize
 
-NARRATION_NOTATION_VERSION = "explicit-narration-v1"
+NARRATION_NOTATION_VERSION = "explicit-narration-v2"
 MAX_JOIN_CUES = 3
 MAX_GAP_MS = 1000
 MAX_JOIN_DURATION_MS = 30000
@@ -23,6 +23,12 @@ CONTINUATION = frozenset({
     Kind.OPERATOR, Kind.RELATION, Kind.POWER, Kind.POWER_HINT,
 })
 PARTIAL_WORDS = frozenset({"divided", "multiplied", "raised", "subscript"})
+UNAMBIGUOUS_NAMES = frozenset({"pi", "theta", "epsilon", "zeta", "xi", "upsilon", "hbar"})
+SYMBOL_CONTEXT = frozenset({"letter", "symbol", "variable", "constant", "angle", "denote", "denoted"})
+SYMBOL_PROSE_BEFORE = frozenset({"river", "raspberry", "test", "testing", "life", "not", "one"})
+SYMBOL_PROSE_AFTER = frozenset({"day", "version", "versions", "test", "tests", "testing", "release",
+                               "releases", "ray", "rays", "radiation", "waves", "variant", "variants",
+                               "fatty", "evidence", "fraternity", "sorority", "force", "airlines"})
 MASS_PREFIX = re.compile(
     r"(?<!\w)e[ \t]*(?:equals|is equal to|=)[ \t]*m[ \t]*$",
     re.IGNORECASE | re.ASCII,
@@ -155,6 +161,32 @@ def prose_collision(run, before, after):
     return False
 
 
+def named_symbol_context(source, tokens, first, last):
+    run = tokens[first:last]
+    named = next((t for t in run if t.kind is Kind.SYMBOL and t.value in NAMED_SYMBOLS), None)
+    if named is None:
+        return False
+    if named.form is Form.SYMBOLIC:
+        return True
+    before = tokens[first - 1] if first else None
+    after = tokens[last] if last < len(tokens) else None
+    prefix = source[:run[0].start].rstrip().lower()
+    suffix = source[run[-1].end:].lstrip().lower()
+    if (before is not None and before.value.lower() in SYMBOL_PROSE_BEFORE
+            or after is not None and after.value.lower() in SYMBOL_PROSE_AFTER
+            or re.search(r"\\b(?:raspberry|life of|river)\\s*$", prefix)
+            or re.match(r"[-–]\\s*\\d", suffix)
+            or re.match(r"of\\s+(?:evidence|truth|difference)", suffix)):
+        return False
+    if any(t.kind is Kind.MODIFIER for t in run):
+        return True
+    if (before is not None and before.value.lower() in SYMBOL_CONTEXT
+            or after is not None and after.value.lower() == "symbol"
+            or re.search(r"\\b(?:denoted by|represented by|value of|angle of)\\s*$", prefix)):
+        return True
+    return named.value.lower() in UNAMBIGUOUS_NAMES
+
+
 def recognize_narration(source: str) -> tuple[NarrationNotation, ...]:
     if not isinstance(source, str) or len(source) > MAX_SOURCE_CHARS:
         raise ValueError("Invalid notation narration source")
@@ -180,7 +212,8 @@ def recognize_narration(source: str) -> tuple[NarrationNotation, ...]:
                 and not prose_collision(run, before, after)):
             candidate = source[start:end]
             result = recognize_explicit(candidate)
-            if result is not None:
+            if result is not None and (result.rule != NAMED_SYMBOL_RULE
+                                       or named_symbol_context(source, tokens, first, last)):
                 try:
                     latex = result.latex()
                 except ValueError:

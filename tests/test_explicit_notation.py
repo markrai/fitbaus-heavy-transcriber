@@ -48,6 +48,27 @@ class ExplicitNotationTests(unittest.TestCase):
             with self.subTest(spoken=spoken):
                 self.assert_expression(spoken, symbolic)
 
+    def test_named_greek_symbols_and_coefficients(self):
+        from stem.tokenizer import GREEK
+        from stem.notation_latex import LOWER_GREEK, UPPER_GREEK
+        for name in GREEK:
+            for phrase, expected in ((name, LOWER_GREEK[name]),
+                                     ("capital " + name, UPPER_GREEK[name.capitalize()])):
+                with self.subTest(phrase=phrase):
+                    result = recognize_explicit(phrase)
+                    self.assertIsNotNone(result)
+                    self.assertEqual(result.rule, "named_math_symbol")
+                    self.assertEqual(result.latex(), expected)
+        for phrase, expected in (("two pi", r"2\pi"), ("two pi r", r"2\pi r"),
+                                 ("three theta", r"3\theta"), ("h bar", r"\hbar"),
+                                 ("h-bar", r"\hbar"), ("π", r"\pi")):
+            with self.subTest(phrase=phrase):
+                result = recognize_explicit(phrase)
+                self.assertIsNotNone(result)
+                self.assertEqual(result.latex(), expected)
+        for phrase in ("infinity", "two infinity", "three x", "pi r", "two pi day"):
+            self.assertIsNone(recognize_explicit(phrase), phrase)
+
     def test_exact_source_spans_and_case(self):
         source = " \tX squared. \t"
         match = self.assert_expression(source, "X²")
@@ -57,7 +78,7 @@ class ExplicitNotationTests(unittest.TestCase):
 
     def test_no_ordinary_prose_or_ambiguous_scope(self):
         for source in (
-            "", " ", "x", "three", "pi", "A B", "three x", "a square",
+            "", " ", "x", "three", "infinity", "A B", "three x", "a square",
             "a squared away", "the square root of the problem",
             "one over the other", "two times a day", "the sign of x",
             "I am a scientist", "at least five people", "a plus",
