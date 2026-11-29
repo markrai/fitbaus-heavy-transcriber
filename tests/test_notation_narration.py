@@ -267,31 +267,6 @@ class NarrationNotationTests(unittest.TestCase):
             with self.subTest(source=source):
                 self.assertEqual(self.pairs(source), [(source.rstrip("."), expected)])
 
-    def test_precision_audit_cue_and_window_boundaries(self):
-        self.assertEqual(self.matches("close parentheses which equals open parentheses open parentheses",
-                                      "a squared plus 2ac plus c squared minus b squared times b squared",
-                                      "close parentheses, close parentheses"), ())
-        self.assertEqual(self.matches("d of cosine w equals negative sine w,", "dw."), ())
-        self.assertEqual(self.matches("c squared equals a squared plus b squared minus 2ab", "asterisk."), ())
-        current = TranscriptWindow(self.identity, 0, 300000, (
-            Cue(290000, 294000, "x squared."),
-            Cue(295000, 300000, "the quantity of 1 plus o squared"),
-        ))
-        following = TranscriptWindow(self.identity, 300000, 600000, (
-            Cue(300000, 305000, "minus 1, all divided by O."),
-            Cue(306000, 308000, "Consider y squared."),
-        ))
-        self.assertEqual([m.latex for m in recognize_window(current, following).matches], ["x^{2}"])
-        self.assertEqual([m.latex for m in recognize_window(following, preceding_window=current).matches], ["y^{2}"])
-        prefix = TranscriptWindow(self.identity, 0, 300000, (
-            Cue(295000, 300000, "open parentheses open parentheses"),
-        ))
-        interior = TranscriptWindow(self.identity, 300000, 600000, (
-            Cue(300000, 305000, "x squared plus y squared"),
-            Cue(306100, 308000, "Consider z squared."),
-        ))
-        self.assertEqual([m.latex for m in recognize_window(interior, preceding_window=prefix).matches], ["z^{2}"])
-
     def test_bounds_and_determinism(self):
         for source in (None, 4, "x" * 32769, "x\x00", "\ud800"):
             with self.subTest(source_type=type(source).__name__), self.assertRaises(ValueError):
@@ -367,6 +342,31 @@ class CueNotationTests(unittest.TestCase):
         self.assertEqual(self.matches("x equals three point", "fourteen."), ())
         self.assertEqual(self.matches("x equals one", "half.", gap=MAX_GAP_MS + 1), ())
         self.assertEqual(self.matches("x equals one", "and a half."), ())
+
+    def test_precision_audit_cue_and_window_boundaries(self):
+        self.assertEqual(self.matches("close parentheses which equals open parentheses open parentheses",
+                                      "a squared plus 2ac plus c squared minus b squared times b squared",
+                                      "close parentheses, close parentheses"), ())
+        self.assertEqual(self.matches("d of cosine w equals negative sine w,", "dw."), ())
+        self.assertEqual(self.matches("c squared equals a squared plus b squared minus 2ab", "asterisk."), ())
+        current = TranscriptWindow(self.identity, 0, 300000, (
+            Cue(290000, 294000, "x squared."),
+            Cue(295000, 300000, "the quantity of 1 plus o squared"),
+        ))
+        following = TranscriptWindow(self.identity, 300000, 600000, (
+            Cue(300000, 305000, "minus 1, all divided by O."),
+            Cue(306000, 308000, "Consider y squared."),
+        ))
+        self.assertEqual([m.latex for m in recognize_window(current, following).matches], ["x^{2}"])
+        self.assertEqual([m.latex for m in recognize_window(following, preceding_window=current).matches], ["y^{2}"])
+        prefix = TranscriptWindow(self.identity, 0, 300000, (
+            Cue(295000, 300000, "open parentheses open parentheses"),
+        ))
+        interior = TranscriptWindow(self.identity, 300000, 600000, (
+            Cue(300000, 305000, "x squared plus y squared"),
+            Cue(306100, 308000, "Consider z squared."),
+        ))
+        self.assertEqual([m.latex for m in recognize_window(interior, preceding_window=prefix).matches], ["z^{2}"])
 
     def test_exponent_restart_withholds_only_the_incomplete_expression(self):
         current = TranscriptWindow(self.identity, 0, 300000, (
