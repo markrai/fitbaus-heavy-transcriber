@@ -9,13 +9,14 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from heavy import PROFILE_PREFIX, checkpoint_directory
+from heavy import PROFILE_PREFIX, TranscriberServer, WorkbenchError, checkpoint_directory
 from transcriber.contract import AudioIdentity, Cue, TranscriptWindow
 from epub_delivery import png_dimensions
 from epub_enrichment import canonical
 
 from stem.notation_artifact import SCHEMA, build_artifact, prepare
 from stem.notation_render import render_batch, transparent_svg
+from stem.notation_publish import publish
 
 IDENTITY = AudioIdentity("home", "book", "a" * 64)
 PROFILE = PROFILE_PREFIX + "auto"
@@ -111,6 +112,47 @@ class NotationArtifactTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 build_artifact(AudioIdentity("home", "other", "a" * 64), PROFILE, 3000, [window()])
             render.assert_not_called()
+
+    def test_publish_revalidates_local_checkpoints_and_acknowledgement(self):
+        source = window()
+        raw = canonical(source.to_json())
+        image = fixture_png()
+        with tempfile.TemporaryDirectory() as temp, \
+                patch("stem.notation_artifact.renderer_identity", return_value=RENDERER), \
+                patch("stem.notation_artifact.render_batch", return_value={"E=mc^{2}": (image, None)}):
+            root = Path(temp)
+            directory = checkpoint_directory(root, IDENTITY, PROFILE)
+            directory.mkdir(parents=True)
+            path = directory / "0.json"
+            path.write_bytes(raw)
+            candidate = prepare(root, IDENTITY, PROFILE, 3000)
+            key = candidate["artifact_id"]
+            artifact = (root / "notation" / (key + ".json")).read_bytes()
+            parent = ["fitbaus-background-v1", "home", "book", "a" * 64, PROFILE, 0, 3000]
+            job_id = hashlib.sha256(json.dumps(parent, separators=(",", ":")).encode("ascii")).hexdigest()
+            ack = {"state": "staged", "candidate_id": key, "job_id": job_id,
+                   "audio_revision": "a" * 64, "candidate_count": 2, "reused": False,
+                   "playback_qualified": False}
+            server = TranscriberServer("server", "/srv/transcriber")
+            with patch.object(server, "call", return_value=ack) as call:
+                self.assertEqual(publish(root, key, server, "secret"), ack)
+                call.assert_called_once_with("python -m transcriber stage-notation --token-stdin --candidate-id " + key,
+                                             b"secret\n" + artifact, timeout=300)
+                call.return_value = {**ack, "candidate_count": 1}
+                with self.assertRaisesRegex(WorkbenchError, "acknowledgement"):
+                    publish(root, key, server, "secret")
+                call.reset_mock()
+                changed = source.to_json()
+                changed["cues"][0]["text"] = "Different words"
+                path.write_bytes(canonical(changed))
+                with self.assertRaisesRegex(ValueError, "no longer matches"):
+                    publish(root, key, server, "secret")
+                call.assert_not_called()
+                path.write_bytes(raw)
+                (root / "notation" / (key + ".json")).write_bytes(artifact + b" ")
+                with self.assertRaisesRegex(ValueError, "digest"):
+                    publish(root, key, server, "secret")
+                call.assert_not_called()
 
     def test_renderer_change_and_png_budget_fail_closed(self):
         output = fixture_png()
