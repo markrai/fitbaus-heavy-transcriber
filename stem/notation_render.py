@@ -84,7 +84,10 @@ def render_batch(formulas):
             continue
         try:
             value = transparent_svg(row["value"].encode("utf-8"))
-        except (VectorRejected, ValueError, ET.ParseError, OverflowError):
+        except VectorRejected as error:
+            outcomes[tex] = (None, str(error))
+            continue
+        except (ValueError, ET.ParseError, OverflowError):
             outcomes[tex] = (None, "svg_rejected")
             continue
         safe.append({"id": key, "value": value})

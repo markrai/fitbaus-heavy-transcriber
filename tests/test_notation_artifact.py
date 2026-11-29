@@ -42,7 +42,8 @@ def fixture_png():
 
 class NotationArtifactTests(unittest.TestCase):
     def test_real_renderer_uses_transparent_off_white_glyphs(self):
-        formulas = ["E=mc^{2}", r"\frac{x}{y}", r"\sqrt{x}", r"\sin\left(\theta\right)"]
+        formulas = ["E=mc^{2}", r"\frac{x}{y}", r"\sqrt{x}", r"\sin\left(\theta\right)",
+                    r"\cos\left(x\right)", r"\log\left(x\right)"]
         outcomes = render_batch(formulas)
         self.assertEqual(set(outcomes), set(formulas))
         for tex, (output, reason) in outcomes.items():

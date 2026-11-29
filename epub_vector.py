@@ -195,16 +195,21 @@ def svg(raw, *, generated=False):
     scale = min(1, 1024 / width, 600 / height)
     width, height = max(1, math.floor(width * scale)), max(1, math.floor(height * scale))
     shapes = 0
+    empty_paths = []
     for node in root.iter():
         tag = node.tag.removeprefix(SVG)
         if node is not root and tag not in SHAPES:
             raise VectorRejected("svg_element")
         if (node.text or "").strip() or (node.tail or "").strip():
             raise VectorRejected("svg_text")
+        empty_path = generated and tag == "path" and node.get("d") == ""
         if node is not root and tag != "g":
-            shapes += 1
             if len(node):
                 raise VectorRejected("svg_shape_children")
+            if empty_path:
+                empty_paths.append(node)
+            else:
+                shapes += 1
         for key, val in list(node.attrib.items()):
             if node is root and key in ("viewBox", "width", "height"):
                 del node.attrib[key]
@@ -220,6 +225,8 @@ def svg(raw, *, generated=False):
                 del node.attrib[key]
             elif key in GEOMETRY:
                 scalar(val)
+            elif key == "d" and tag == "path" and empty_path:
+                pass
             elif key == "d" and tag == "path" and PATH.fullmatch(val):
                 path_data(val)
             elif key == "points" and tag in ("polygon", "polyline") and NUMBERS.fullmatch(val):
@@ -245,6 +252,12 @@ def svg(raw, *, generated=False):
                 raise VectorRejected("svg_attribute")
     if not shapes:
         raise VectorRejected("svg_empty")
+    if empty_paths:
+        empty = set(empty_paths)
+        for parent in root.iter():
+            for child in list(parent):
+                if child in empty:
+                    parent.remove(child)
     root.set("viewBox", " ".join(format(n, ".12g") for n in box))
     root.set("width", str(width))
     root.set("height", str(height))
