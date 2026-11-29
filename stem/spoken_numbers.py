@@ -142,6 +142,8 @@ COMPACT_VARIABLES = frozenset("abchkmnprstuvwxyz")
 COMPACT_EXCLUSIONS = frozenset({
     "am", "an", "as", "at", "ax", "by", "cm", "ft", "hr", "km", "mm",
     "ms", "ns", "pm", "ps", "us", "ws", "wh", "yr", "yd", "nm", "nt",
+    "hz", "kh", "pa", "mp", "kp", "na", "ma", "ka", "mw", "kw", "aw", "ah",
+    "mh", "nh", "ph", "rh", "bh", "bar", "db", "kb", "mb", "gb", "tb", "pb",
 })
 
 

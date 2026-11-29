@@ -115,7 +115,8 @@ class ExplicitNotationLatexTests(unittest.TestCase):
                 self.assertEqual(result.latex(), expected)
                 self.assertEqual(result.source_text, spoken)
         for phrase in ("x equals 2kg", "x equals 2pm", "x equals 2cat",
-                       "x equals 2abc", "x equals 2ab cosine capital C",
+                       "x equals 2abc", "x equals 2Hz", "x equals 2Pa", "x equals 2kW",
+                       "x equals 2mA", "x equals 2ab cosine capital C",
                        "d of pi r-squared h equals 0", "the quantity of d minus one-half squared"):
             self.assertIsNone(recognize_explicit(phrase), phrase)
 

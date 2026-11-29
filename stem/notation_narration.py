@@ -245,7 +245,7 @@ def incomplete_boundary(source, tokens, first, last):
     run = tokens[first:last]
     prefix = source[max(0, run[0].start - 64):run[0].start]
     suffix = source[run[-1].end:run[-1].end + 64]
-    if re.search(r"\b(?:the quantity(?: of)?|d of|differential of|integral of)\s*[, ]*\s*$",
+    if re.search(r"\b(?:the quantity(?: of)?|d of|differential of|integral of|reciprocal of)\s*(?:the\s+)?[, ]*\s*$",
                  prefix, re.IGNORECASE):
         return True
     if compact_tail(run) and re.match(r"\s*,\s*(?:sine|cosine|tangent|sin|cos|tan)\b",
@@ -380,14 +380,20 @@ def recognize_run(cues, first):
                  for match in recognize_narration(source))
 
 
-def restarted_exponent(match, cue, next_cue):
+def incomplete_following_cue(match, cue, next_cue):
     if next_cue is None or not 0 <= next_cue.start_ms - cue.end_ms <= MAX_GAP_MS:
         return False
     last = match.spans[-1]
-    if cue.text[last.end:].strip(" \t.!?;…"):
+    if cue.text[last.end:].strip(" \t,.!?;…"):
         return False
     source = " ".join(span.source_text for span in match.spans)
-    return SPOKEN_EXPONENT.search(source) is not None and EXPONENT_RESTART.match(next_cue.text) is not None
+    if SPOKEN_EXPONENT.search(source) is not None and EXPONENT_RESTART.match(next_cue.text) is not None:
+        return True
+    if (not cue.text.rstrip().endswith(SENTENCE_END)
+            and re.match(r"\s*(?:sine|cosine|tangent|sin|cos|tan)\b", next_cue.text, re.IGNORECASE)
+            and compact_tail(significant(source))):
+        return True
+    return False
 
 
 def recognize_window(window: TranscriptWindow, following_window=None) -> WindowNotation:
@@ -412,6 +418,6 @@ def recognize_window(window: TranscriptWindow, following_window=None) -> WindowN
     for match in matches:
         index = match.spans[-1].cue_index
         next_cue = window.cues[index + 1] if index + 1 < len(window.cues) else following_cue
-        if not restarted_exponent(match, window.cues[index], next_cue):
+        if not incomplete_following_cue(match, window.cues[index], next_cue):
             complete.append(match)
     return WindowNotation(window.identity.cache_key(), window.start_ms, window.end_ms, tuple(complete))

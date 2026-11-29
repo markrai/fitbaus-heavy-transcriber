@@ -174,7 +174,10 @@ class NarrationNotationTests(unittest.TestCase):
             "c-squared equals the quantity of b-x-squared plus a-squared minus x-squared.",
             "c-squared equals a-squared plus b-squared minus 2ab, cosine, capital C.",
             "c-squared equals a-squared plus b-squared minus 2ab cosine capital C.",
-            "x equals 2kg.", "x equals 2pm.", "x equals 2cat.",
+            "x equals 2kg.", "x equals 2pm.", "x equals 2cat.", "x equals 2Hz.",
+            "x equals 2Pa.", "x equals 2kW.", "x equals 2mA.",
+            "Take the integral of the square root of x.",
+            "Take the reciprocal of the square root of x.",
             "x equals 0, 1, 3, 2, 5, 6, 4.", "n equals 2, 3, 4, etc.",
         ):
             with self.subTest(source=source):
@@ -268,6 +271,8 @@ class CueNotationTests(unittest.TestCase):
         self.assertEqual([m.latex for m in recognize_window(following).matches], ["y^{2}"])
         self.assertEqual(len(recognize_window(current).matches), 2)
         self.assertEqual(self.matches("x equals 10 to the power of 1.", "power of 4.5."), ())
+        self.assertEqual(self.matches("c-squared equals a-squared plus b-squared minus 2ab,",
+                                      "cosine, capital C."), ())
         self.assertEqual([m.latex for m in self.matches("x equals 10 to the power of 1.", "Now y squared.")],
                          ["x=10^{1}", "y^{2}"])
 
