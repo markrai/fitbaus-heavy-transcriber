@@ -165,12 +165,45 @@ _PHRASE_PATTERNS = tuple(
 )
 
 
+_EXPANDED_PHRASES = {
+    **_PHRASES,
+    "is approximately equal to": (Kind.RELATION, "approx"),
+    "approximately equal to": (Kind.RELATION, "approx"),
+    "approximately equals": (Kind.RELATION, "approx"),
+    "is approximately": (Kind.RELATION, "approx"),
+    "is identically equal to": (Kind.RELATION, "equiv"),
+    "identically equal to": (Kind.RELATION, "equiv"),
+    "double prime": (Kind.MODIFIER, "double_prime"),
+    "triple prime": (Kind.MODIFIER, "triple_prime"),
+    "degrees": (Kind.MODIFIER, "degrees"),
+    "absolute value": (Kind.FUNCTION, "abs"),
+    "nth root": (Kind.FUNCTION, "root_n"),
+    **{ordinal + " root": (Kind.FUNCTION, "root_" + str(index))
+       for index, ordinal in enumerate(("fourth", "fifth", "sixth", "seventh",
+                                       "eighth", "ninth", "tenth"), 4)},
+    **{name + " " + power: (Kind.FUNCTION, canonical + exponent)
+       for name, canonical in (("sine", "sin"), ("sin", "sin"), ("cosine", "cos"),
+                               ("cos", "cos"), ("tangent", "tan"), ("tan", "tan"))
+       for power, exponent in (("squared", "2"), ("cubed", "3"))},
+}
+_EXPANDED_PATTERNS = tuple(
+    (re.compile(r"[ \t]+".join(phrase.split()), re.IGNORECASE | re.ASCII), kind, value)
+    for phrase, (kind, value) in sorted(
+        _EXPANDED_PHRASES.items(), key=lambda row: (-len(row[0].split()), -len(row[0]), row[0]))
+)
+_EXPANDED_SYMBOLS = {**_SYMBOLS, "≈": (Kind.RELATION, "approx"),
+                     "≡": (Kind.RELATION, "equiv"), "″": (Kind.MODIFIER, "double_prime"),
+                     "‴": (Kind.MODIFIER, "triple_prime"), "°": (Kind.MODIFIER, "degrees")}
+POSTFIX_MODIFIERS = frozenset({"prime", "double_prime", "triple_prime", "degrees"})
+_HYPHENATED_POWER = re.compile(r"[-‐‑](squared|cubed)(?![\w])", re.IGNORECASE)
+
+
 def word_char(char):
     return char.isalpha() or unicodedata.category(char).startswith("M")
 
 
-def phrase_at(text, start):
-    for pattern, kind, value in _PHRASE_PATTERNS:
+def phrase_at(text, start, expanded=False):
+    for pattern, kind, value in (_EXPANDED_PATTERNS if expanded else _PHRASE_PATTERNS):
         match = pattern.match(text, start)
         if match is not None and (match.end() == len(text) or not word_char(text[match.end()])):
             if match.end() < len(text) and (text[match.end()].isdigit() or text[match.end()] == "_"):
@@ -179,13 +212,14 @@ def phrase_at(text, start):
     return None
 
 
-def tokenize(text: str) -> tuple[Token, ...]:
+def tokenize(text: str, *, expanded=False) -> tuple[Token, ...]:
     if not isinstance(text, str):
         raise ValueError("Tokenizer source must be text")
     if len(text) > MAX_SOURCE_CHARS:
         raise ValueError("Tokenizer source length limit")
     if any(char == "\x00" or 0xD800 <= ord(char) <= 0xDFFF for char in text):
         raise ValueError("Invalid tokenizer source character")
+    symbols = _EXPANDED_SYMBOLS if expanded else _SYMBOLS
     tokens = []
     start = 0
     while start < len(text):
@@ -198,6 +232,10 @@ def tokenize(text: str) -> tuple[Token, ...]:
             while end < len(text) and text[end].isspace():
                 end += 1
             kind, value = Kind.WHITESPACE, text[start:end]
+        elif (expanded and tokens and tokens[-1].kind is Kind.SYMBOL
+              and tokens[-1].end == start and (match := _HYPHENATED_POWER.match(text, start))):
+            end = match.end()
+            kind, value, form = Kind.EXPONENT, ("2" if match.group(1).lower() == "squared" else "3"), Form.SPOKEN
         elif char in _SUPERSCRIPT or char in _SUBSCRIPT:
             table = _SUPERSCRIPT if char in _SUPERSCRIPT else _SUBSCRIPT
             while end < len(text) and text[end] in table:
@@ -208,7 +246,7 @@ def tokenize(text: str) -> tuple[Token, ...]:
             end = match.end()
             kind, value, form = Kind.NUMBER, match.group(), Form.SYMBOLIC
         elif word_char(char):
-            phrase = phrase_at(text, start) if char.isascii() else None
+            phrase = phrase_at(text, start, expanded) if char.isascii() else None
             if phrase is not None:
                 end, kind, value = phrase
                 form = Form.SPOKEN
@@ -216,8 +254,8 @@ def tokenize(text: str) -> tuple[Token, ...]:
                 while end < len(text) and word_char(text[end]):
                     end += 1
                 word = text[start:end]
-                if word in _SYMBOLS:
-                    kind, value = _SYMBOLS[word]
+                if word in symbols:
+                    kind, value = symbols[word]
                     form = Form.SYMBOLIC
                 elif word.isascii() and word.lower() in _WORDS:
                     kind, value = _WORDS[word.lower()]
@@ -226,12 +264,12 @@ def tokenize(text: str) -> tuple[Token, ...]:
                     kind, value, form = Kind.SYMBOL, word, Form.SYMBOLIC
                 else:
                     kind, value = Kind.WORD, word
-        elif start + 2 <= len(text) and text[start:start + 2] in _SYMBOLS:
+        elif start + 2 <= len(text) and text[start:start + 2] in symbols:
             end = start + 2
-            kind, value = _SYMBOLS[text[start:end]]
+            kind, value = symbols[text[start:end]]
             form = Form.SYMBOLIC
-        elif char in _SYMBOLS:
-            kind, value = _SYMBOLS[char]
+        elif char in symbols:
+            kind, value = symbols[char]
             form = Form.SYMBOLIC
         elif unicodedata.category(char).startswith("P"):
             kind, value = Kind.PUNCTUATION, char

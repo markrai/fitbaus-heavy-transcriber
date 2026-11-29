@@ -2,9 +2,9 @@ from contextlib import contextmanager
 
 from .expression import (
     Binary, BinaryOp, Call, Factorial, Function, Group, Number, Power,
-    Relation, RelationOp, Span, Subscript, Symbol, Tree, Unary, UnaryOp, validate,
+    Postfix, PostfixOp, Relation, RelationOp, Span, Subscript, Symbol, Tree, Unary, UnaryOp, validate,
 )
-from .tokenizer import Form, Kind, tokenize
+from .tokenizer import Form, Kind, POSTFIX_MODIFIERS, tokenize
 
 PARSER_VERSION = "restricted-math-v1"
 MAX_PARSE_CHARS = 4096
@@ -149,6 +149,14 @@ class _Parser:
             else:
                 index = self.scalar()
             base = Subscript(span(base, index), base, index)
+        if (self.explicit_notation and self.is_token(Kind.MODIFIER)
+                and self.peek().value in POSTFIX_MODIFIERS):
+            marker = self.take()
+            op = PostfixOp(marker.value)
+            if (op is PostfixOp.DEGREES and type(base) is not Number
+                    or op is not PostfixOp.DEGREES and type(base) not in (Symbol, Subscript)):
+                raise ParseError("unsupported_postfix_operand")
+            return Postfix(Span(base.span.start, marker.end), op, base)
         if self.word("factorial") or self.is_token(Kind.PUNCTUATION, "!"):
             marker = self.take()
             if marker.value == "!" and marker.start != base.span.end:
@@ -183,7 +191,13 @@ class _Parser:
                 raise ParseError("ambiguous_ordinal_power")
             ending = self.take()
             return Number(Span(ordinal.start, ending.end), ORDINAL_POWERS[ordinal.value.lower()])
-        exponent = self.scalar()
+        if (self.explicit_notation and self.is_token(Kind.OPERATOR)
+                and self.peek().value in ("+", "-")):
+            sign = self.take()
+            operand = self.scalar()
+            exponent = Unary(Span(sign.start, operand.span.end), UnaryOp(sign.value), operand)
+        else:
+            exponent = self.scalar()
         if not self.boundary():
             raise ParseError("ambiguous_spoken_exponent")
         return exponent

@@ -39,6 +39,32 @@ class ExplicitNotationLatexTests(unittest.TestCase):
                 self.assertEqual(validate_latex(result.latex()), expected)
                 self.assertEqual(result.source_text, spoken)
 
+    def test_expanded_notation(self):
+        for spoken, expected in (
+            ("A-Squared", "A^{2}"), ("B-squared", "B^{2}"), ("C-Cubed", "C^{3}"),
+            ("theta‑squared", r"\theta^{2}"),
+            ("x prime", r"x^{\prime}"), ("f double prime", r"f^{\prime\prime}"),
+            ("f triple prime", r"f^{\prime\prime\prime}"), ("x′", r"x^{\prime}"),
+            ("x sub two prime", r"x_{2}^{\prime}"),
+            ("e to the negative x", "e^{-x}"), ("ten to the minus six", "10^{-6}"),
+            ("x approximately equals y", r"x\approx y"), ("pi is approximately 3.14", r"\pi\approx3.14"),
+            ("x is identically equal to y", r"x\equiv y"), ("x≈y", r"x\approx y"),
+            ("absolute value of x", r"\left|x\right|"),
+            ("fourth root of x", r"\sqrt[4]{x}"), ("nth root of x", r"\sqrt[n]{x}"),
+            ("ninety degrees", r"90^{\circ}"), ("90°", r"90^{\circ}"),
+            ("sine squared theta", r"\sin^{2}\left(\theta\right)"),
+            ("cosine cubed of theta", r"\cos^{3}\left(\theta\right)"),
+        ):
+            with self.subTest(spoken=spoken):
+                result = recognize_explicit(spoken)
+                self.assertIsNotNone(result)
+                self.assertEqual(result.latex(), expected)
+                self.assertEqual(result.source_text, spoken)
+                self.assertEqual(validate_latex(expected), expected)
+        for source in ("x prime squared", "x to the minus n plus one", "absolute value of x plus y",
+                       "fourth root of x squared", "sine squared theta plus y", "x degrees", "two prime"):
+            self.assertIsNone(recognize_explicit(source), source)
+
     def test_precedence_groups_and_fraction_scope(self):
         for source, expected in (
             ("a+b*c", r"a+b\times c"),

@@ -5,9 +5,9 @@ from transcriber.contract import Cue, TranscriptWindow
 
 from .explicit_notation import MASS_ENERGY, NAMED_SYMBOL_RULE, NAMED_SYMBOLS, recognize_explicit
 from .parser import MAX_PARSE_CHARS, ORDINAL_POWERS
-from .tokenizer import Form, Kind, MAX_SOURCE_CHARS, tokenize
+from .tokenizer import Form, Kind, MAX_SOURCE_CHARS, POSTFIX_MODIFIERS, tokenize
 
-NARRATION_NOTATION_VERSION = "explicit-narration-v2"
+NARRATION_NOTATION_VERSION = "explicit-narration-v3"
 MAX_JOIN_CUES = 3
 MAX_GAP_MS = 1000
 MAX_JOIN_DURATION_MS = 30000
@@ -100,13 +100,14 @@ def mathematical(token, previous):
 
 
 def significant(source):
-    return tuple(t for t in tokenize(source) if t.kind is not Kind.WHITESPACE)
+    return tuple(t for t in tokenize(source, expanded=True) if t.kind is not Kind.WHITESPACE)
 
 
 def starts_continuation(token):
     return token is not None and (
         token.kind in CONTINUATION
         or token.kind in (Kind.EXPONENT, Kind.SUBSCRIPT)
+        or (token.kind is Kind.MODIFIER and token.value in POSTFIX_MODIFIERS)
         or (token.kind is Kind.GROUP and token.value in (")", "]"))
         or (token.kind is Kind.SCOPE and token.value in ("subscript", "end_exponent", "all_divided_by"))
         or word(token, "factorial")
@@ -116,7 +117,7 @@ def starts_continuation(token):
 def ends_continuation(token):
     return token is not None and (
         token.kind in CONTINUATION or token.kind is Kind.FUNCTION
-        or token.kind is Kind.MODIFIER
+        or (token.kind is Kind.MODIFIER and token.value not in POSTFIX_MODIFIERS)
         or (token.kind is Kind.GROUP and token.value in ("(", "["))
         or (token.kind is Kind.SCOPE and token.value != "end_exponent")
         or word(token, "of")
@@ -146,6 +147,14 @@ def prose_collision(run, before, after):
             and run[1].start == first.end and last.kind is Kind.NUMBER
             and last.start == run[1].end and last.value in ("3", "6", "9")):
         return True
+    if last.kind is Kind.MODIFIER and last.value in POSTFIX_MODIFIERS:
+        if last.value != "degrees" and first.kind is Kind.SYMBOL and first.value in ("a", "A", "I", "i"):
+            return True
+        if after is not None and after.value.lower() in (
+                "example", "number", "numbers", "minister", "time", "suspect", "factor",
+                "factors", "factorization", "rate", "rates", "fahrenheit", "celsius", "kelvin",
+                "temperature", "warmer", "cooler", "outside", "heat", "weather"):
+            return True
     if after is not None and after.kind is Kind.WORD:
         tail = after.value.lower()
         if tail in PARTIAL_WORDS:
@@ -192,6 +201,15 @@ def named_symbol_context(source, tokens, first, last):
     return named.value.lower() in UNAMBIGUOUS_NAMES
 
 
+def degree_context(source, run):
+    if not any(t.kind is Kind.MODIFIER and t.value == "degrees" and t.form is Form.SPOKEN
+               for t in run):
+        return True
+    prefix = source[max(0, run[0].start - 80):run[0].start].lower()
+    return (re.search(r"\b(?:angle|angles|rotation|rotate|turn|bearing|triangle)\b", prefix) is not None
+            or any(t.kind is Kind.RELATION for t in run))
+
+
 def recognize_narration(source: str) -> tuple[NarrationNotation, ...]:
     if not isinstance(source, str) or len(source) > MAX_SOURCE_CHARS:
         raise ValueError("Invalid notation narration source")
@@ -217,8 +235,9 @@ def recognize_narration(source: str) -> tuple[NarrationNotation, ...]:
                 and not prose_collision(run, before, after)):
             candidate = source[start:end]
             result = recognize_explicit(candidate)
-            if result is not None and (result.rule != NAMED_SYMBOL_RULE
-                                       or named_symbol_context(source, tokens, first, last)):
+            if (result is not None and degree_context(source, run)
+                    and (result.rule != NAMED_SYMBOL_RULE
+                                       or named_symbol_context(source, tokens, first, last))):
                 try:
                     latex = result.latex()
                 except ValueError:

@@ -90,6 +90,41 @@ class NarrationNotationTests(unittest.TestCase):
             with self.subTest(source=source):
                 self.assertEqual(self.pairs(source), [])
 
+    def test_hyphenated_powers_preserve_conjunctions(self):
+        source = "A-Squared and B-Squared and C-Squared"
+        self.assertEqual(self.pairs(source), [
+            ("A-Squared", "A^{2}"), ("B-Squared", "B^{2}"), ("C-Squared", "C^{2}"),
+        ])
+        first, second, third = recognize_narration(source)
+        self.assertEqual(source[first.end:second.start], " and ")
+        self.assertEqual(source[second.end:third.start], " and ")
+        self.assertEqual(self.pairs("Consider x-cubed plus y-squared."), [
+            ("x-cubed plus y-squared", "x^{3}+y^{2}"),
+        ])
+        for prose in ("A-squared away cabinet.", "A-squaredness is not a formula.",
+                      "The square-rooted plant."):
+            self.assertEqual(self.pairs(prose), [])
+
+    def test_expanded_notation_and_prose_guards(self):
+        for source, phrase, latex in (
+            ("Consider f double prime.", "f double prime", r"f^{\prime\prime}"),
+            ("The angle is ninety degrees.", "ninety degrees", r"90^{\circ}"),
+            ("The angle is 90°.", "90°", r"90^{\circ}"),
+            ("Consider e to the negative x.", "e to the negative x", "e^{-x}"),
+            ("Take the fourth root of x.", "fourth root of x", r"\sqrt[4]{x}"),
+            ("Take the absolute value of x.", "absolute value of x", r"\left|x\right|"),
+            ("We have x approximately equals y.", "x approximately equals y", r"x\approx y"),
+            ("Take sine squared theta.", "sine squared theta", r"\sin^{2}\left(\theta\right)"),
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(self.pairs(source), [(phrase, latex)])
+        for source in ("A prime example.", "A prime number.", "It is ninety degrees outside.",
+                       "It is 90 degrees Fahrenheit.", "The temperature is 90 degrees.",
+                       "The absolute value of a property.", "Take the fourth root of x squared.",
+                       "We have x to the negative n plus one.", "We have sine squared theta plus y."):
+            with self.subTest(source=source):
+                self.assertEqual(self.pairs(source), [])
+
     def test_bounds_and_determinism(self):
         for source in (None, 4, "x" * 32769, "x\x00", "\ud800"):
             with self.subTest(source_type=type(source).__name__), self.assertRaises(ValueError):

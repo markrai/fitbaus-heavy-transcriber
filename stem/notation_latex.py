@@ -1,11 +1,11 @@
 from .dictionary import validate_latex
 from .expression import (
     Binary, BinaryOp, Call, Factorial, Function, Group, Number, Power,
-    Relation, RelationOp, Subscript, Symbol, Tree, Unary, UnaryOp, validate,
+    Postfix, PostfixOp, Relation, RelationOp, Subscript, Symbol, Tree, Unary, UnaryOp, validate,
 )
 from .tokenizer import GREEK
 
-LATEX_VERSION = "explicit-ast-latex-v1"
+LATEX_VERSION = "explicit-ast-latex-v2"
 
 LOWER_GREEK = {name: "\\" + name for name in GREEK if name != "omicron"}
 LOWER_GREEK["omicron"] = "o"
@@ -33,6 +33,7 @@ RELATION_TEX = {
     RelationOp.LESS: "<", RelationOp.LESS_EQUAL: r"\leq",
     RelationOp.GREATER: ">", RelationOp.GREATER_EQUAL: r"\geq",
     RelationOp.PROPORTIONAL: r"\propto",
+    RelationOp.APPROXIMATE: r"\approx", RelationOp.IDENTICAL: r"\equiv",
 }
 FUNCTION_TEX = {
     Function.SIN: r"\sin", Function.COS: r"\cos", Function.TAN: r"\tan",
@@ -67,7 +68,7 @@ def precedence(node):
         return 3
     if type(node) is Power:
         return 4
-    if type(node) is Factorial:
+    if type(node) in (Factorial, Postfix):
         return 5
     return 6
 
@@ -113,12 +114,24 @@ def to_latex(tree: Tree, source: str) -> str:
             return emit(node.base) + "_{" + emit(node.index) + "}"
         if kind is Factorial:
             return child(node.operand, 5, equal=True) + "!"
+        if kind is Postfix:
+            suffix = {
+                PostfixOp.PRIME: r"\prime", PostfixOp.DOUBLE_PRIME: r"\prime\prime",
+                PostfixOp.TRIPLE_PRIME: r"\prime\prime\prime", PostfixOp.DEGREES: r"\circ",
+            }[node.op]
+            return child(node.operand, 5, equal=True) + "^{" + suffix + "}"
         if kind is Call:
             argument = emit(unwrap(node.argument))
             if node.function is Function.SQRT:
                 return r"\sqrt{" + argument + "}"
             if node.function is Function.CBRT:
                 return r"\sqrt[3]{" + argument + "}"
+            if node.function is Function.ABS:
+                return delimited(argument, "|", "|")
+            if node.function.value.startswith("root_"):
+                return r"\sqrt[" + node.function.value[5:] + "]{" + argument + "}"
+            if node.function.value in ("sin2", "sin3", "cos2", "cos3", "tan2", "tan3"):
+                return FUNCTION_TEX[Function(node.function.value[:-1])] + "^{" + node.function.value[-1] + "}" + delimited(argument)
             return FUNCTION_TEX[node.function] + delimited(argument)
         if kind is Relation:
             text = emit(node.operands[0])

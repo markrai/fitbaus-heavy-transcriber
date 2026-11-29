@@ -39,6 +39,21 @@ class Function(str, Enum):
     LN = "ln"
     SQRT = "sqrt"
     CBRT = "cbrt"
+    ABS = "abs"
+    ROOT_N = "root_n"
+    ROOT_4 = "root_4"
+    ROOT_5 = "root_5"
+    ROOT_6 = "root_6"
+    ROOT_7 = "root_7"
+    ROOT_8 = "root_8"
+    ROOT_9 = "root_9"
+    ROOT_10 = "root_10"
+    SIN2 = "sin2"
+    SIN3 = "sin3"
+    COS2 = "cos2"
+    COS3 = "cos3"
+    TAN2 = "tan2"
+    TAN3 = "tan3"
 
 
 class RelationOp(str, Enum):
@@ -49,6 +64,15 @@ class RelationOp(str, Enum):
     GREATER = ">"
     GREATER_EQUAL = ">="
     PROPORTIONAL = "proportional"
+    APPROXIMATE = "approx"
+    IDENTICAL = "equiv"
+
+
+class PostfixOp(str, Enum):
+    PRIME = "prime"
+    DOUBLE_PRIME = "double_prime"
+    TRIPLE_PRIME = "triple_prime"
+    DEGREES = "degrees"
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,13 +138,19 @@ class Factorial(Expr):
 
 
 @dataclass(frozen=True, slots=True)
+class Postfix(Expr):
+    op: PostfixOp
+    operand: Expr
+
+
+@dataclass(frozen=True, slots=True)
 class Relation:
     span: Span
     operands: tuple[Expr, ...]
     operators: tuple[RelationOp, ...]
 
 
-Expression = Number | Symbol | Unary | Binary | Power | Subscript | Call | Group | Factorial
+Expression = Number | Symbol | Unary | Binary | Power | Subscript | Call | Group | Factorial | Postfix
 Tree = Expression | Relation
 
 
@@ -146,7 +176,7 @@ def validate(tree: Tree, source: str) -> Validation:
             raise ValueError("Expression complexity limit")
         deepest = max(deepest, depth)
         kind = type(node)
-        if kind not in (Number, Symbol, Unary, Binary, Power, Subscript, Call, Group, Factorial, Relation):
+        if kind not in (Number, Symbol, Unary, Binary, Power, Subscript, Call, Group, Factorial, Postfix, Relation):
             raise ValueError("Unsupported expression node")
         if id(node) in seen:
             raise ValueError("Expression must be a tree without shared nodes")
@@ -189,6 +219,10 @@ def validate(tree: Tree, source: str) -> Validation:
             if type(node.function) is not Function:
                 raise ValueError("Unsupported function")
             children = (node.argument,)
+        elif kind is Postfix:
+            if type(node.op) is not PostfixOp or (node.op is PostfixOp.DEGREES and type(node.operand) is not Number) or (node.op is not PostfixOp.DEGREES and type(node.operand) not in (Symbol, Subscript)):
+                raise ValueError("Unsupported postfix operand")
+            children = (node.operand,)
         elif kind in (Group, Factorial):
             children = (node.operand,)
         elif kind is Relation:
@@ -214,7 +248,7 @@ def validate(tree: Tree, source: str) -> Validation:
         elif kind is Group:
             if not span.start < children[0].span.start or not children[0].span.end < span.end:
                 raise ValueError("Invalid group span")
-        elif kind is Factorial:
+        elif kind in (Factorial, Postfix):
             if children[0].span.start != span.start or not children[0].span.end < span.end:
                 raise ValueError("Invalid postfix span")
         elif children:
@@ -251,6 +285,8 @@ def structural_key(tree: Tree, source: str) -> tuple:
             return key(node.operand)
         if kind is Factorial:
             return ("factorial", key(node.operand))
+        if kind is Postfix:
+            return ("postfix", node.op.value, key(node.operand))
         return ("relation", tuple(op.value for op in node.operators),
                 tuple(key(operand) for operand in node.operands))
 
