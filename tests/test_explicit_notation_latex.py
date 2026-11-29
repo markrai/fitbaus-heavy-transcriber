@@ -41,6 +41,8 @@ class ExplicitNotationLatexTests(unittest.TestCase):
 
     def test_expanded_notation(self):
         for spoken, expected in (
+            ("A-Squared", "A^{2}"), ("B-squared", "B^{2}"), ("C-Cubed", "C^{3}"),
+            ("theta‑squared", r"\theta^{2}"),
             ("x prime", r"x^{\prime}"), ("f double prime", r"f^{\prime\prime}"),
             ("f triple prime", r"f^{\prime\prime\prime}"), ("x′", r"x^{\prime}"),
             ("x sub two prime", r"x_{2}^{\prime}"),
