@@ -1,7 +1,7 @@
 from contextlib import contextmanager
 
 from .expression import (
-    Binary, BinaryOp, Call, Factorial, Function, Group, Number, Power,
+    Binary, BinaryOp, Call, Factorial, Fraction, Function, Group, Number, Power,
     Postfix, PostfixOp, Relation, RelationOp, Span, Subscript, Symbol, Tree, Unary, UnaryOp, validate,
 )
 from .tokenizer import Form, Kind, POSTFIX_MODIFIERS, tokenize
@@ -206,6 +206,9 @@ class _Parser:
         token = self.take()
         if token.kind == Kind.NUMBER:
             return Number(token_span(token), token.value)
+        if self.explicit_notation and token.kind is Kind.FRACTION:
+            numerator, denominator = token.value.split("/")
+            return Fraction(token_span(token), int(numerator), int(denominator))
         if token.kind == Kind.SYMBOL:
             return Symbol(token_span(token), token.value)
         if token.kind == Kind.MODIFIER and token.value in ("uppercase", "lowercase"):

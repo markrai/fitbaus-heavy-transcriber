@@ -4,9 +4,10 @@ import re
 from .expression import Tree, structural_key
 from .notation_latex import to_latex
 from .parser import MAX_PARSE_CHARS, ParseError, parse_tokens
-from .tokenizer import Form, GREEK, Kind, POSTFIX_MODIFIERS, Token, tokenize
+from .tokenizer import Form, GREEK, Kind, POSTFIX_MODIFIERS, Token
+from .spoken_numbers import tokenize_explicit
 
-NOTATION_VERSION = "explicit-notation-v3"
+NOTATION_VERSION = "explicit-notation-v4"
 NAMED_SYMBOL_RULE = "named_math_symbol"
 NAMED_SYMBOLS = frozenset(GREEK) | frozenset(name.capitalize() for name in GREEK) | {"hbar"}
 
@@ -18,7 +19,7 @@ MASS_ENERGY = re.compile(
 MASS_ENERGY_MARKER = "mass_energy_recitation"
 EXPLICIT_MARKERS = frozenset({
     Kind.RELATION, Kind.OPERATOR, Kind.EXPONENT, Kind.POWER, Kind.POWER_HINT,
-    Kind.SUBSCRIPT, Kind.FUNCTION,
+    Kind.SUBSCRIPT, Kind.FUNCTION, Kind.FRACTION,
 })
 
 
@@ -92,7 +93,7 @@ def recognize_explicit(source: str) -> ExplicitNotation | None:
     if not text:
         return None
     try:
-        tokens = tokenize(text, expanded=True)
+        tokens = tokenize_explicit(text)
         canonical = mass_energy_tokens(text, tokens)
         if canonical is not None:
             tree = parse_tokens(text, canonical, explicit_notation=True)
@@ -100,7 +101,7 @@ def recognize_explicit(source: str) -> ExplicitNotation | None:
         named = named_symbol_tokens(tokens)
         if not named and not has_explicit_marker(tokens):
             return None
-        if any(token.kind in (Kind.UNKNOWN, Kind.PUNCTUATION)
+        if any(token.kind in (Kind.UNKNOWN, Kind.PUNCTUATION, Kind.NUMERIC_INVALID)
                for token in tokens):
             return None
         tree = parse_tokens(text, tokens, explicit_notation=True)

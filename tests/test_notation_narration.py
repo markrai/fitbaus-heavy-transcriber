@@ -125,6 +125,31 @@ class NarrationNotationTests(unittest.TestCase):
             with self.subTest(source=source):
                 self.assertEqual(self.pairs(source), [])
 
+    def test_numeric_phrases_are_atomic(self):
+        for source, phrase, latex in (
+            ("We have pi equals three point one four.", "pi equals three point one four", r"\pi=3.14"),
+            ("The result is x equals one hundred and five.", "x equals one hundred and five", "x=105"),
+            ("Take x equals one half.", "x equals one half", r"x=\frac{1}{2}"),
+            ("Use the fraction three quarters.", "three quarters", r"\frac{3}{4}"),
+            ("The angle is forty-five degrees.", "forty-five degrees", r"45^{\circ}"),
+            ("We have x equals 1,000.", "x equals 1,000", "x=1000"),
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(self.pairs(source), [(phrase, latex)])
+        for source in ("We have x equals three point fourteen.", "We have x equals three point.",
+                       "We have x equals one and a half.", "We have x equals one and two thirds.",
+                       "We have x equals two third.", "We have x equals one half of y.",
+                       "We have x equals one percent.", "We have x equals a hundred.",
+                       "We have x equals 1,00.", "We have x equals 1, 000.",
+                       "We have x equals 3.14.15.", "We walked one hundred miles.",
+                       "One half of the audience left.", "Three quarters of the book remained.",
+                       "Three point five was the rating.", "Forty-five degrees outside."):
+            with self.subTest(source=source):
+                self.assertEqual(self.pairs(source), [])
+        self.assertEqual(self.pairs("x equals one and y equals two"), [
+            ("x equals one", "x=1"), ("y equals two", "y=2"),
+        ])
+
     def test_bounds_and_determinism(self):
         for source in (None, 4, "x" * 32769, "x\x00", "\ud800"):
             with self.subTest(source_type=type(source).__name__), self.assertRaises(ValueError):
@@ -184,6 +209,22 @@ class CueNotationTests(unittest.TestCase):
                 self.assertEqual(len(matches), 1)
                 self.assertEqual(matches[0].latex, expected)
                 self.assertEqual(len(matches[0].spans), len(texts))
+
+    def test_split_number_phrases_are_joined_or_withheld(self):
+        for texts, expected in (
+            (("x equals one", "hundred and five."), "x=105"),
+            (("pi equals three point", "one four."), r"\pi=3.14"),
+            (("x equals one", "half."), r"x=\frac{1}{2}"),
+            (("x equals three point one", "four."), "x=3.14"),
+        ):
+            with self.subTest(texts=texts):
+                matches = self.matches(*texts)
+                self.assertEqual(len(matches), 1)
+                self.assertEqual(matches[0].latex, expected)
+                self.assertEqual(len(matches[0].spans), 2)
+        self.assertEqual(self.matches("x equals three point", "fourteen."), ())
+        self.assertEqual(self.matches("x equals one", "half.", gap=MAX_GAP_MS + 1), ())
+        self.assertEqual(self.matches("x equals one", "and a half."), ())
 
     def test_independent_cues_are_not_multiplied_or_duplicated(self):
         matches = self.matches("Consider x squared.", "We also have y cubed.", "z squared", "w cubed")
