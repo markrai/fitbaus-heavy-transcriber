@@ -10,7 +10,7 @@ MAX_DEPTH = 32
 MAX_NUMBER_CHARS = 64
 SYMBOLS = frozenset(
     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
-) | frozenset(GREEK) | frozenset(name.capitalize() for name in GREEK) | {"hbar", "infinity"}
+) | frozenset(GREEK) | frozenset(name.capitalize() for name in GREEK) | {"hbar", "infinity", "asterisk"}
 NUMBER_PATTERN = re.compile(r"[0-9]+(?:\.[0-9]+)?")
 
 
@@ -37,6 +37,7 @@ class Function(str, Enum):
     TAN = "tan"
     LOG = "log"
     LN = "ln"
+    EXP = "exp"
     SQRT = "sqrt"
     CBRT = "cbrt"
     ABS = "abs"
@@ -77,6 +78,8 @@ class PostfixOp(str, Enum):
     DOUBLE_PRIME = "double_prime"
     TRIPLE_PRIME = "triple_prime"
     DEGREES = "degrees"
+    DOT = "dot"
+    DOUBLE_DOT = "double_dot"
 
 
 @dataclass(frozen=True, slots=True)
@@ -274,8 +277,13 @@ def validate(tree: Tree, source: str) -> Validation:
                                and re.fullmatch(r"(?:the\s+)?quantity(?:\s+of)?", prefix) is not None
                                and type(node.operand) is Binary
                                and node.operand.op in (BinaryOp.ADD, BinaryOp.SUBTRACT)
-                               and type(node.operand.left) in (Number, Fraction, Symbol)
-                               and type(node.operand.right) in (Number, Fraction, Symbol))
+                               and (type(node.operand.left) in (Number, Fraction, Symbol)
+                                     and type(node.operand.right) in (Number, Fraction, Symbol)
+                                    or type(node.operand.left) is Power
+                                     and type(node.operand.right) is Power
+                                     and all(type(term.base) is Symbol and type(term.exponent) is Number
+                                             and term.exponent.value in ("2", "3")
+                                             for term in (node.operand.left, node.operand.right))))
             spoken_power = (span.start == operand_span.start and operand_span.end < span.end
                             and suffix == "power" and type(node.operand) in (Number, Fraction, Symbol, Binary))
             if not (ordinary or spoken_quantity or spoken_power):

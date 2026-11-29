@@ -13,7 +13,7 @@ MAX_PARSE_TOKENS = 256
 MAX_NESTING = 24
 ORDINAL_POWERS = {"second": "2", "third": "3", "fourth": "4", "fifth": "5",
                   "sixth": "6", "seventh": "7", "eighth": "8", "ninth": "9", "tenth": "10"}
-EXPLICIT_ORDINALS = {"first": "1", **ORDINAL_POWERS,
+EXPLICIT_ORDINALS = {"zeroth": "0", "0th": "0", "first": "1", **ORDINAL_POWERS,
                      "1st": "1", "2nd": "2", "3rd": "3",
                      **{str(n) + "th": str(n) for n in range(4, 11)}}
 SYMBOLIC_ORDINALS = {"nth": "n", "mth": "m", "kth": "k"}
@@ -258,16 +258,33 @@ class _Parser:
             exponent = Unary(Span(sign.start, exponent.span.end), UnaryOp(sign.value), exponent)
         return exponent
 
+    def quantity_term(self):
+        base = self.scalar()
+        if (type(base) is Symbol and self.is_token(Kind.EXPONENT)
+                and self.peek().value in ("2", "3")):
+            exponent = self.take()
+            return Power(Span(base.span.start, exponent.end), base, Number(token_span(exponent), exponent.value))
+        return base
+
+    def quantity_product_boundary(self):
+        return (self.is_token(Kind.OPERATOR, "*") and self.peek().form is Form.SPOKEN
+                and self.position + 1 < len(self.tokens)
+                and self.tokens[self.position + 1].kind is Kind.SCOPE
+                and self.tokens[self.position + 1].value == "quantity")
+
     def quantity(self):
         opening = self.require(Kind.SCOPE, "quantity")
         start = self.position
         with self.nested():
-            left = self.scalar()
+            left = self.quantity_term()
             if self.is_token(Kind.OPERATOR) and self.peek().value in ("+", "-") and self.peek().form is Form.SPOKEN:
                 op = self.take()
-                right = self.scalar()
+                right = self.quantity_term() if type(left) is Power else self.scalar()
                 operand = Binary(span(left, right), BinaryOp(op.value), left, right)
-                if self.is_token(Kind.EXPONENT) or self.boundary():
+                paired_powers = type(left) is Power and type(right) is Power
+                plain = type(left) in (Number, Fraction, Symbol) and type(right) in (Number, Fraction, Symbol)
+                if (paired_powers or plain) and (self.boundary() or self.quantity_product_boundary()
+                                               or (plain and self.is_token(Kind.EXPONENT))):
                     if not self.is_token(Kind.SCOPE, "end_quantity"):
                         return Group(Span(opening.start, operand.span.end), operand)
             self.position = start
@@ -286,7 +303,7 @@ class _Parser:
             return Symbol(token_span(token), token.value)
         if token.kind == Kind.MODIFIER and token.value in ("uppercase", "lowercase"):
             name = self.require(Kind.SYMBOL)
-            if name.value in ("hbar", "infinity"):
+            if name.value in ("hbar", "infinity", "asterisk"):
                 raise ParseError("unsupported_case_modifier")
             value = name.value.capitalize() if token.value == "uppercase" else name.value.lower()
             return Symbol(Span(token.start, name.end), value)

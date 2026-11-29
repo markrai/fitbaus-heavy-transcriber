@@ -169,6 +169,13 @@ _PHRASE_PATTERNS = tuple(
 
 _EXPANDED_PHRASES = {
     **_PHRASES,
+    "asterisk": (Kind.SYMBOL, "asterisk"),
+    "exp": (Kind.FUNCTION, "exp"),
+    "exponential of": (Kind.FUNCTION, "exp"),
+    "dot": (Kind.MODIFIER, "dot"),
+    "double dot": (Kind.MODIFIER, "double_dot"),
+    "open parentheses": (Kind.GROUP, "("),
+    "close parentheses": (Kind.GROUP, ")"),
     "the quantity of": (Kind.SCOPE, "quantity"),
     "quantity of": (Kind.SCOPE, "quantity"),
     "quantity": (Kind.SCOPE, "quantity"),
@@ -200,11 +207,12 @@ _EXPANDED_PATTERNS = tuple(
 _EXPANDED_SYMBOLS = {**_SYMBOLS, "≈": (Kind.RELATION, "approx"),
                      "≡": (Kind.RELATION, "equiv"), "″": (Kind.MODIFIER, "double_prime"),
                      "‴": (Kind.MODIFIER, "triple_prime"), "°": (Kind.MODIFIER, "degrees")}
-POSTFIX_MODIFIERS = frozenset({"prime", "double_prime", "triple_prime", "degrees"})
+POSTFIX_MODIFIERS = frozenset({"prime", "double_prime", "triple_prime", "degrees", "dot", "double_dot"})
+_HYPHENATED_DOT = re.compile(r"[-‐‑](double[ \t]+dot|dot)(?![\w])", re.IGNORECASE)
 _HYPHENATED_POWER = re.compile(r"[-‐‑](squared|cubed)(?![\w])", re.IGNORECASE)
 
 
-ORDINAL_LITERAL = re.compile(r"(?:1st|2nd|3rd|[4-9]th|10th)(?![\w])", re.IGNORECASE)
+ORDINAL_LITERAL = re.compile(r"(?:0th|1st|2nd|3rd|[4-9]th|10th)(?![\w])", re.IGNORECASE)
 
 
 def word_char(char):
@@ -241,6 +249,11 @@ def tokenize(text: str, *, expanded=False) -> tuple[Token, ...]:
             while end < len(text) and text[end].isspace():
                 end += 1
             kind, value = Kind.WHITESPACE, text[start:end]
+        elif (expanded and tokens and tokens[-1].kind is Kind.SYMBOL
+              and len(tokens[-1].value) == 1 and tokens[-1].end == start
+              and (match := _HYPHENATED_DOT.match(text, start))):
+            end = match.end()
+            kind, value, form = Kind.MODIFIER, ("double_dot" if match.group(1).lower().startswith("double") else "dot"), Form.SPOKEN
         elif (expanded and tokens and tokens[-1].kind is Kind.SYMBOL
               and tokens[-1].end == start and (match := _HYPHENATED_POWER.match(text, start))):
             end = match.end()
