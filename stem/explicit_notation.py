@@ -2,6 +2,7 @@ from dataclasses import dataclass
 import re
 
 from .expression import Tree, structural_key
+from .notation_latex import to_latex
 from .parser import MAX_PARSE_CHARS, ParseError, parse_tokens
 from .tokenizer import Form, Kind, Token, tokenize
 
@@ -29,6 +30,9 @@ class ExplicitNotation:
 
     def key(self):
         return structural_key(self.tree, self.source_text)
+
+    def latex(self):
+        return to_latex(self.tree, self.source_text)
 
 
 def mass_energy_tokens(source, tokens):
