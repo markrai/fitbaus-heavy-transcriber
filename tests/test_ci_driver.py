@@ -109,6 +109,17 @@ class CIDriverTests(unittest.TestCase):
             call(sys.executable, "-m", "stem.renderer_smoke"),
         ])
 
+    def test_renderer_only_prepares_shared_engine(self):
+        order = []
+        with patch.object(ci, "require_python"), \
+                patch.object(ci, "prepare_contract", side_effect=lambda: order.append("contract")), \
+                patch.object(ci, "renderer_steps", return_value=[
+                    ("node", lambda: order.append("node")),
+                    ("render", lambda: order.append("render")),
+                ]):
+            self.assertEqual(ci.main(["renderer"]), 0)
+        self.assertEqual(order, ["node", "contract", "render"])
+
     def test_default_runs_core_only(self):
         order = []
         with patch.object(ci, "require_python"), \
@@ -169,7 +180,7 @@ class CIDriverTests(unittest.TestCase):
         run.assert_not_called()
         summary = self.stdout.getvalue().split("CI SUMMARY (renderer)", 1)[1]
         self.assertIn("CI requires Node.js 24; found v22.1.0", summary)
-        self.assertIn("Checks: 1 passed, 1 failed, 3 skipped", summary)
+        self.assertIn("Checks: 1 passed, 1 failed, 4 skipped", summary)
         self.assertNotIn("[Core]", summary)
 
     def test_python_failure_skips_all_selected_checks(self):

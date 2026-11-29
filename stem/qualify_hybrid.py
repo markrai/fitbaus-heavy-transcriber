@@ -1,8 +1,8 @@
 import argparse
-import hashlib
 import json
 from pathlib import Path
 
+from .implementation_binding import source_hashes
 from .corpus_model import ROOT, digest
 from .hybrid import HYBRID_VERSION, RULES, build_hybrid
 from .observation_labels import load_hybrid_observations
@@ -39,12 +39,9 @@ def qualify(root=ROOT, fixtures=FIXTURES, observed=None):
     payload = {
         "schema": SCHEMA, "hybrid_version": HYBRID_VERSION,
         "policy_sha256": hybrid.policy_sha256, "binding": binding,
-        "implementation_sha256": {
-            name: hashlib.sha256(Path(__file__).with_name(name).read_bytes()).hexdigest()
-            for name in ("hybrid.py", "qualify_hybrid.py", "qualify_recognition.py", "matcher.py",
+        "implementation_sha256": source_hashes(("hybrid.py", "qualify_hybrid.py", "qualify_recognition.py", "matcher.py",
                          "dictionary.py", "corpus_model.py", "tokenizer.py", "parser.py", "expression.py",
-                         "identity_context.py", "observation_labels.py", "structural_rules.py", "prose_context.py")
-        },
+                         "identity_context.py", "observation_labels.py", "structural_rules.py", "prose_context.py")),
         "structural_rule_count": len(hybrid.rules), "regression": regression,
         "context_challenges": challenges, "structural": structural, "observations": observations,
         "recognition_qualified": False, "release_qualified": False,

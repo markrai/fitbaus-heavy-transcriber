@@ -1,6 +1,5 @@
 import argparse
 from collections import Counter
-import hashlib
 import json
 from pathlib import Path
 
@@ -11,6 +10,7 @@ from .sample_checkpoints import (
 from .corpus_model import digest, strict_object
 from .cue_recognition import recognize_window
 from .hybrid import build_hybrid
+from .implementation_binding import source_hashes
 from .observation_labels import label_latex
 from .qualify_recognition import fields, text_value
 from .prose_context import MAX_EVIDENCE_CUES, MAX_EVIDENCE_GAP_MS, MAX_EVIDENCE_MS
@@ -49,9 +49,7 @@ def check_digest(value, field):
 
 
 def implementation_digest():
-    root = Path(__file__).resolve().parent
-    return digest({name: hashlib.sha256((root / name).read_bytes()).hexdigest()
-                   for name in IMPLEMENTATION_FILES})
+    return digest(source_hashes(IMPLEMENTATION_FILES))
 
 
 def recover_context(sample, work, hybrid):
