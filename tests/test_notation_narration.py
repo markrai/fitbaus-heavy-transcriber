@@ -90,6 +90,21 @@ class NarrationNotationTests(unittest.TestCase):
             with self.subTest(source=source):
                 self.assertEqual(self.pairs(source), [])
 
+    def test_hyphenated_powers_preserve_conjunctions(self):
+        source = "A-Squared and B-Squared and C-Squared"
+        self.assertEqual(self.pairs(source), [
+            ("A-Squared", "A^{2}"), ("B-Squared", "B^{2}"), ("C-Squared", "C^{2}"),
+        ])
+        first, second, third = recognize_narration(source)
+        self.assertEqual(source[first.end:second.start], " and ")
+        self.assertEqual(source[second.end:third.start], " and ")
+        self.assertEqual(self.pairs("Consider x-cubed plus y-squared."), [
+            ("x-cubed plus y-squared", "x^{3}+y^{2}"),
+        ])
+        for prose in ("A-squared away cabinet.", "A-squaredness is not a formula.",
+                      "The square-rooted plant."):
+            self.assertEqual(self.pairs(prose), [])
+
     def test_expanded_notation_and_prose_guards(self):
         for source, phrase, latex in (
             ("Consider f double prime.", "f double prime", r"f^{\prime\prime}"),
