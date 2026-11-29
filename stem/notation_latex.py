@@ -4,8 +4,9 @@ from .expression import (
     Postfix, PostfixOp, Relation, RelationOp, Subscript, Symbol, Tree, Unary, UnaryOp, validate,
 )
 from .tokenizer import GREEK
+from .spoken_numbers import TRIG_FUNCTIONS
 
-LATEX_VERSION = "explicit-ast-latex-v5"
+LATEX_VERSION = "explicit-ast-latex-v6"
 
 LOWER_GREEK = {name: "\\" + name for name in GREEK if name != "omicron"}
 LOWER_GREEK["omicron"] = "o"
@@ -106,7 +107,8 @@ def to_latex(tree: Tree, source: str) -> str:
             right = child(node.right, level, equal=True)
             if node.op is BinaryOp.MULTIPLY:
                 gap = source[node.left.span.end:node.right.span.start]
-                if not gap.strip() and not right[0].isdigit():
+                if (not gap.strip() or (type(node.right) is Call
+                        and node.right.function.value in TRIG_FUNCTIONS and gap.strip() == ",")) and not right[0].isdigit():
                     return command_boundary(left, right)
             return command_boundary(left + BINARY_TEX[node.op], right)
         if kind is Power:
@@ -126,6 +128,8 @@ def to_latex(tree: Tree, source: str) -> str:
             return child(node.operand, 5, equal=True) + "^{" + suffix + "}"
         if kind is Call:
             argument = emit(unwrap(node.argument))
+            if node.function is Function.DIFFERENTIAL:
+                return "d" + delimited(argument)
             if node.function is Function.SQRT:
                 return r"\sqrt{" + argument + "}"
             if node.function is Function.CBRT:

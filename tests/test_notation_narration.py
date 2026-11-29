@@ -168,11 +168,8 @@ class NarrationNotationTests(unittest.TestCase):
                 self.assertIn((spoken, tex), self.pairs(source))
         for source in (
             "The quantity of d minus one-half plus x.",
-            "d of pi r-squared h equals 0.",
             "d of 2 pi r-h plus 2 pi r-squared equals 0.",
             "c-squared equals the quantity of b-x-squared plus a-squared minus x-squared.",
-            "c-squared equals a-squared plus b-squared minus 2ab, cosine, capital C.",
-            "c-squared equals a-squared plus b-squared minus 2ab cosine capital C.",
             "x equals 2kg.", "x equals 2pm.", "x equals 2cat.", "x equals 2Hz.",
             "x equals 2Pa.", "x equals 2kW.", "x equals 2mA.",
             "Take the integral of the square root of x.",
@@ -198,6 +195,27 @@ class NarrationNotationTests(unittest.TestCase):
                        "The reciprocal of the eighth root of 2 cubed.",
                        "The quantity x plus y minus z.",
                        "The first power tool is useful."):
+            with self.subTest(source=source):
+                self.assertEqual(self.pairs(source), [])
+
+    def test_function_composition_retains_source_and_scope(self):
+        for source, spoken, expected in (
+            ("Our formula now reads c-squared equals a-squared plus b-squared minus 2ab, cosine, capital C.",
+             "c-squared equals a-squared plus b-squared minus 2ab, cosine, capital C",
+             r"c^{2}=a^{2}+b^{2}-2ab\cos\left(C\right)"),
+            ("The cosine of negative 45 degrees.", "cosine of negative 45 degrees", r"\cos\left(-45^{\circ}\right)"),
+            ("The sine of 45 degrees is about 0.7071.", "sine of 45 degrees is about 0.7071",
+             r"\sin\left(45^{\circ}\right)\approx0.7071"),
+            ("We get d of pi r-squared h equals 0.", "d of pi r-squared h equals 0",
+             r"d\left(\pi r^{2}h\right)=0"),
+            ("Modify my guess to four-thirds x cubed.", "four-thirds x cubed", r"\frac{4}{3}x^{3}"),
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(self.pairs(source), [(spoken, expected)])
+        for source in ("d of x plus y equals 0.", "d of 2 pi r-h plus 2 pi r-squared equals 0.",
+                       "The temperature is 45 degrees.", "It is about 45 degrees.",
+                       "Sine of 45 degrees Celsius.", "x equals 2ab, cosine, y.",
+                       "x equals 2ab, cosine, capital C.", "sine of 45 degrees is about."):
             with self.subTest(source=source):
                 self.assertEqual(self.pairs(source), [])
 
@@ -289,8 +307,11 @@ class CueNotationTests(unittest.TestCase):
         self.assertEqual([m.latex for m in recognize_window(following).matches], ["y^{2}"])
         self.assertEqual(len(recognize_window(current).matches), 2)
         self.assertEqual(self.matches("x equals 10 to the power of 1.", "power of 4.5."), ())
+        matches = self.matches("c-squared equals a-squared plus b-squared minus 2ab,",
+                               "cosine, capital C.")
+        self.assertEqual([m.latex for m in matches], [r"c^{2}=a^{2}+b^{2}-2ab\cos\left(C\right)"])
         self.assertEqual(self.matches("c-squared equals a-squared plus b-squared minus 2ab,",
-                                      "cosine, capital C."), ())
+                                      "cosine, capital C.", gap=MAX_GAP_MS + 1), ())
         self.assertEqual([m.latex for m in self.matches("x equals 10 to the power of 1.", "Now y squared.")],
                          ["x=10^{1}", "y^{2}"])
 
@@ -302,6 +323,11 @@ class CueNotationTests(unittest.TestCase):
                          ["s equals one half times the", "quantity u plus v"])
         self.assertEqual(self.matches("s equals one half times the", "quantity u plus v.",
                                       gap=MAX_GAP_MS + 1), ())
+
+    def test_law_of_cosines_across_cues(self):
+        matches = self.matches("c-squared equals a-squared", "plus b-squared minus 2ab cosine capital C remains valid.")
+        self.assertEqual([m.latex for m in matches], [r"c^{2}=a^{2}+b^{2}-2ab\cos\left(C\right)"])
+        self.assertEqual(len(matches[0].spans), 2)
 
     def test_independent_cues_are_not_multiplied_or_duplicated(self):
         matches = self.matches("Consider x squared.", "We also have y cubed.", "z squared", "w cubed")

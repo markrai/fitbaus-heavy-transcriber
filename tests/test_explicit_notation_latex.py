@@ -116,8 +116,8 @@ class ExplicitNotationLatexTests(unittest.TestCase):
                 self.assertEqual(result.source_text, spoken)
         for phrase in ("x equals 2kg", "x equals 2pm", "x equals 2cat",
                        "x equals 2abc", "x equals 2Hz", "x equals 2Pa", "x equals 2kW",
-                       "x equals 2mA", "x equals 2ab cosine capital C",
-                       "d of pi r-squared h equals 0", "the quantity of d minus one-half plus x"):
+                       "x equals 2mA", "x equals 2ab cosine capital C plus y",
+                       "d of 2 pi r-h plus 2 pi r-squared equals 0", "the quantity of d minus one-half plus x"):
             self.assertIsNone(recognize_explicit(phrase), phrase)
 
     def test_spoken_scope_and_exponents(self):
@@ -150,6 +150,33 @@ class ExplicitNotationLatexTests(unittest.TestCase):
                        "the quantity x plus y minus z", "the quantity of b-x-squared",
                        "fourth root of x squared plus y", "x to the 11th power"):
             self.assertIsNone(recognize_explicit(spoken), spoken)
+
+    def test_function_composition_and_differential_scope(self):
+        for spoken, expected in (
+            ("c-squared equals a-squared plus b-squared minus 2ab cosine capital C",
+             r"c^{2}=a^{2}+b^{2}-2ab\cos\left(C\right)"),
+            ("c-squared equals a-squared plus b-squared minus 2ab, cosine, capital C",
+             r"c^{2}=a^{2}+b^{2}-2ab\cos\left(C\right)"),
+            ("x equals 2ab cosine capital C", r"x=2ab\cos\left(C\right)"),
+            ("sine of 45 degrees", r"\sin\left(45^{\circ}\right)"),
+            ("sine of 45 degrees is about 0.7071", r"\sin\left(45^{\circ}\right)\approx0.7071"),
+            ("cosine of negative 45 degrees", r"\cos\left(-45^{\circ}\right)"),
+            ("d of pi r-squared h equals 0", r"d\left(\pi r^{2}h\right)=0"),
+            ("d of four-thirds x cubed", r"d\left(\frac{4}{3}x^{3}\right)"),
+            ("d of open parenthesis x plus y close parenthesis equals 0", r"d\left(x+y\right)=0"),
+            ("differential of x", r"d\left(x\right)"),
+        ):
+            with self.subTest(spoken=spoken):
+                result = recognize_explicit(spoken)
+                self.assertIsNotNone(result)
+                self.assertEqual(result.latex(), expected)
+                self.assertEqual(result.source_text, spoken)
+                self.assertEqual(validate_latex(expected), expected)
+        for source in ("d of x plus y equals 0", "d of x", "d of 2 pi r-h plus 2 pi r-squared equals 0",
+                       "x equals 2ab, cosine, capital C", "x equals 2ab, cosine, y",
+                       "sine of x degrees", "cosine of x plus y", "sine of 45 degrees Celsius",
+                       "x is about 3", "sine of 45 degrees is about"):
+            self.assertIsNone(recognize_explicit(source), source)
 
     def test_precedence_groups_and_fraction_scope(self):
         for source, expected in (
