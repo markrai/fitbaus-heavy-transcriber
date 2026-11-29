@@ -249,15 +249,15 @@ class NarrationNotationTests(unittest.TestCase):
     def test_precision_audit_suppresses_incomplete_narration(self):
         for source in (
             "The angle has a sine of four-fifths and a cosine of three-fifths.",
-            "c squared equals a squared plus b squared minus 2ab asterisk.",
             "d of cosine w equals negative sine w, dw.",
-            "open parentheses x squared plus y squared close parentheses",
             "x squared plus y squared close parentheses",
             "open parentheses x squared plus y squared",
         ):
             with self.subTest(source=source):
                 self.assertEqual(self.pairs(source), [])
         for source, expected in (
+            ("c squared equals a squared plus b squared minus 2ab asterisk.", r"c^{2}=a^{2}+b^{2}-2ab\ast"),
+            ("open parentheses x squared plus y squared close parentheses", r"\left(x^{2}+y^{2}\right)"),
             ("a cosine t", r"a\cos\left(t\right)"),
             ("x equals a sine of t", r"x=a\sin\left(t\right)"),
             ("c squared equals a squared plus b squared minus 2ab.", "c^{2}=a^{2}+b^{2}-2ab"),
@@ -266,6 +266,22 @@ class NarrationNotationTests(unittest.TestCase):
         ):
             with self.subTest(source=source):
                 self.assertEqual(self.pairs(source), [(source.rstrip("."), expected)])
+
+    def test_bounded_additions_in_narration(self):
+        for source, spoken, expected in (
+            ("We obtain x-dot, y-dot, z-dot.", "x-dot", r"\dot{x}"),
+            ("Consider x double dot equals y.", "x double dot equals y", r"\ddot{x}=y"),
+            ("The result is 2 to the zeroth power.", "2 to the zeroth power", "2^{0}"),
+            ("Consider exponential of x.", "exponential of x", r"\exp\left(x\right)"),
+            ("Consider pi times the quantity of capital R squared minus lowercase r squared.",
+             "pi times the quantity of capital R squared minus lowercase r squared", r"\pi\times\left(R^{2}-r^{2}\right)"),
+        ):
+            with self.subTest(source=source):
+                self.assertIn((spoken, expected), self.pairs(source))
+        for source in ("There is a dot on the page.", "This has an asterisk.",
+                       "The quantity x plus y times z.", "The quantity x squared plus y."):
+            with self.subTest(source=source):
+                self.assertEqual(self.pairs(source), [])
 
     def test_bounds_and_determinism(self):
         for source in (None, 4, "x" * 32769, "x\x00", "\ud800"):

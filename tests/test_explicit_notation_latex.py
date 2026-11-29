@@ -208,6 +208,31 @@ class ExplicitNotationLatexTests(unittest.TestCase):
                        "d of 2 pi r-h plus 2 pi r-squared equals 0", "differential of x plus y"):
             self.assertIsNone(recognize_explicit(source), source)
 
+    def test_bounded_additions(self):
+        for spoken, expected in (
+            ("the quantity x plus y times the quantity x minus y", r"\left(x+y\right)\times\left(x-y\right)"),
+            ("x squared minus y squared equals the quantity of x plus y times the quantity of x minus y",
+             r"x^{2}-y^{2}=\left(x+y\right)\times\left(x-y\right)"),
+            ("pi times the quantity of capital R squared minus lowercase r squared", r"\pi\times\left(R^{2}-r^{2}\right)"),
+            ("open parentheses x squared plus y squared close parentheses", r"\left(x^{2}+y^{2}\right)"),
+            ("x-dot equals y", r"\dot{x}=y"),
+            ("x double dot equals y", r"\ddot{x}=y"),
+            ("2 to the zeroth power", "2^{0}"),
+            ("2 to the 0th power", "2^{0}"),
+            ("c squared equals a squared plus b squared minus 2ab asterisk", r"c^{2}=a^{2}+b^{2}-2ab\ast"),
+            ("exp of x", r"\exp\left(x\right)"),
+            ("exponential of x", r"\exp\left(x\right)"),
+        ):
+            with self.subTest(spoken=spoken):
+                result = recognize_explicit(spoken)
+                self.assertIsNotNone(result)
+                self.assertEqual(result.latex(), expected)
+                self.assertEqual(result.source_text, spoken)
+        for source in ("asterisk", "the quantity x plus y times z",
+                       "the quantity x squared plus y", "the quantity x plus y minus z",
+                       "exponential of x plus y", "open parentheses x plus y"):
+            self.assertIsNone(recognize_explicit(source), source)
+
     def test_precedence_groups_and_fraction_scope(self):
         for source, expected in (
             ("a+b*c", r"a+b\times c"),

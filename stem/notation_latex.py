@@ -6,7 +6,7 @@ from .expression import (
 from .tokenizer import GREEK
 from .spoken_numbers import TRIG_FUNCTIONS, CALCULUS_QUANTITIES
 
-LATEX_VERSION = "explicit-ast-latex-v7"
+LATEX_VERSION = "explicit-ast-latex-v8"
 
 LOWER_GREEK = {name: "\\" + name for name in GREEK if name != "omicron"}
 LOWER_GREEK["omicron"] = "o"
@@ -20,7 +20,7 @@ UPPER_GREEK = {
     "Tau": r"\mathrm{T}", "Upsilon": r"\Upsilon", "Phi": r"\Phi",
     "Chi": r"\mathrm{X}", "Psi": r"\Psi", "Omega": r"\Omega",
 }
-SYMBOL_TEX = {**LOWER_GREEK, **UPPER_GREEK, "hbar": r"\hbar", "infinity": r"\infty"}
+SYMBOL_TEX = {**LOWER_GREEK, **UPPER_GREEK, "hbar": r"\hbar", "infinity": r"\infty", "asterisk": r"\ast"}
 UNARY_TEX = {
     UnaryOp.PLUS: "+", UnaryOp.MINUS: "-",
     UnaryOp.PLUS_MINUS: r"\pm", UnaryOp.MINUS_PLUS: r"\mp",
@@ -38,7 +38,7 @@ RELATION_TEX = {
 }
 FUNCTION_TEX = {
     Function.SIN: r"\sin", Function.COS: r"\cos", Function.TAN: r"\tan",
-    Function.LOG: r"\log", Function.LN: r"\ln",
+    Function.LOG: r"\log", Function.LN: r"\ln", Function.EXP: r"\exp",
 }
 
 
@@ -122,6 +122,8 @@ def to_latex(tree: Tree, source: str) -> str:
         if kind is Factorial:
             return child(node.operand, 5, equal=True) + "!"
         if kind is Postfix:
+            if node.op in (PostfixOp.DOT, PostfixOp.DOUBLE_DOT):
+                return (r"\dot{" if node.op is PostfixOp.DOT else r"\ddot{") + emit(node.operand) + "}"
             suffix = {
                 PostfixOp.PRIME: r"\prime", PostfixOp.DOUBLE_PRIME: r"\prime\prime",
                 PostfixOp.TRIPLE_PRIME: r"\prime\prime\prime", PostfixOp.DEGREES: r"\circ",
