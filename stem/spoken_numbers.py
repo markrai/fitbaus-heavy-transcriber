@@ -138,6 +138,42 @@ def horizontal_gap(source, left, right):
     return all(c in " \t" for c in source[left.end:right.start])
 
 
+COMPACT_VARIABLES = frozenset("abchkmnprstuvwxyz")
+COMPACT_EXCLUSIONS = frozenset({
+    "am", "an", "as", "at", "ax", "by", "cm", "ft", "hr", "km", "mm",
+    "ms", "ns", "pm", "ps", "us", "ws", "wh", "yr", "yd", "nm", "nt",
+    "hz", "kh", "pa", "mp", "kp", "na", "ma", "ka", "mw", "kw", "aw", "ah",
+    "mh", "nh", "ph", "rh", "bh", "bar", "db", "kb", "mb", "gb", "tb", "pb",
+})
+
+
+def compact_variables(word):
+    return (len(word) == 2 and word.isascii() and word.isalpha()
+            and all(c in COMPACT_VARIABLES for c in word.lower())
+            and word.lower() not in COMPACT_EXCLUSIONS)
+
+
+def expand_compact_products(source, tokens):
+    result = []
+    for index, token in enumerate(tokens):
+        previous = tokens[index - 1] if index else None
+        attached = (previous is not None and previous.kind is Kind.NUMBER
+                    and previous.form is Form.SYMBOLIC and previous.end == token.start)
+        fractional = (previous is not None and previous.kind is Kind.FRACTION and index >= 2
+                      and tokens[index - 2].kind is Kind.RELATION
+                      and horizontal_gap(source, previous, token))
+        if token.kind is Kind.WORD and (attached or fractional) and compact_variables(token.source_text):
+            result.extend(Token(Kind.SYMBOL, char, Form.SYMBOLIC, token.start + offset,
+                                token.start + offset + 1, char)
+                          for offset, char in enumerate(token.source_text))
+        elif attached and token.kind is Kind.WORD:
+            result.append(Token(Kind.NUMERIC_INVALID, token.value, token.form,
+                                token.start, token.end, token.source_text))
+        else:
+            result.append(token)
+    return result
+
+
 def tokenize_explicit(source):
     raw = tokenize(source, expanded=True)
     significant = tuple(t for t in raw if t.kind is not Kind.WHITESPACE)
@@ -241,7 +277,7 @@ def tokenize_explicit(source):
         i = j
     result = []
     cursor = 0
-    for token in merged:
+    for token in expand_compact_products(source, merged):
         if token.start > cursor:
             result.append(Token(Kind.WHITESPACE, source[cursor:token.start], Form.RAW,
                                 cursor, token.start, source[cursor:token.start]))

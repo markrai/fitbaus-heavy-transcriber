@@ -154,6 +154,35 @@ class NarrationNotationTests(unittest.TestCase):
             ("x equals one", "x=1"), ("y equals two", "y=2"),
         ])
 
+    def test_completeness_regressions_from_mathematical_narration(self):
+        for source, spoken, tex in (
+            ("Then each triangle will have area 1 half h times s.", "1 half h times s", r"\frac{1}{2}h\times s"),
+            ("The area of the polygon is one-half H times S times N.", "one-half H times S times N", r"\frac{1}{2}H\times S\times N"),
+            ("A equals one-half R times C.", "A equals one-half R times C", r"A=\frac{1}{2}R\times C"),
+            ("We can combine this with v equals four-thirds pi r cubed.", "v equals four-thirds pi r cubed", r"v=\frac{4}{3}\pi r^{3}"),
+            ("Here I prefer to use the equation y equals one-half x squared.", "y equals one-half x squared", r"y=\frac{1}{2}x^{2}"),
+            ("This gives c-squared equals a-squared plus b-squared minus 2bx.", "c-squared equals a-squared plus b-squared minus 2bx", "c^{2}=a^{2}+b^{2}-2bx"),
+            ("Consider A-Squared and B-Squared and C-Squared.", "A-Squared", "A^{2}"),
+        ):
+            with self.subTest(source=source):
+                self.assertIn((spoken, tex), self.pairs(source))
+        for source in (
+            "The quantity of d minus one-half squared equals five-fourths.",
+            "So we have d times the quantity of d minus 1 equals the quantity of d minus one-half squared minus one-half squared.",
+            "d of pi r-squared h equals 0.",
+            "d of 2 pi r-h plus 2 pi r-squared equals 0.",
+            "c-squared equals the quantity of b-x-squared plus a-squared minus x-squared.",
+            "c-squared equals a-squared plus b-squared minus 2ab, cosine, capital C.",
+            "c-squared equals a-squared plus b-squared minus 2ab cosine capital C.",
+            "x equals 2kg.", "x equals 2pm.", "x equals 2cat.", "x equals 2Hz.",
+            "x equals 2Pa.", "x equals 2kW.", "x equals 2mA.",
+            "Take the integral of the square root of x.",
+            "Take the reciprocal of the square root of x.",
+            "x equals 0, 1, 3, 2, 5, 6, 4.", "n equals 2, 3, 4, etc.",
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(self.pairs(source), [])
+
     def test_bounds_and_determinism(self):
         for source in (None, 4, "x" * 32769, "x\x00", "\ud800"):
             with self.subTest(source_type=type(source).__name__), self.assertRaises(ValueError):
@@ -229,6 +258,23 @@ class CueNotationTests(unittest.TestCase):
         self.assertEqual(self.matches("x equals three point", "fourteen."), ())
         self.assertEqual(self.matches("x equals one", "half.", gap=MAX_GAP_MS + 1), ())
         self.assertEqual(self.matches("x equals one", "and a half."), ())
+
+    def test_exponent_restart_withholds_only_the_incomplete_expression(self):
+        current = TranscriptWindow(self.identity, 0, 300000, (
+            Cue(290000, 294000, "x squared."),
+            Cue(295000, 300000, "48,597 is approximately equal to 10 to the power of 1."),
+        ))
+        following = TranscriptWindow(self.identity, 300000, 600000, (
+            Cue(300000, 305000, "power of 4.6866, and we get y squared."),
+        ))
+        self.assertEqual([m.latex for m in recognize_window(current, following).matches], ["x^{2}"])
+        self.assertEqual([m.latex for m in recognize_window(following).matches], ["y^{2}"])
+        self.assertEqual(len(recognize_window(current).matches), 2)
+        self.assertEqual(self.matches("x equals 10 to the power of 1.", "power of 4.5."), ())
+        self.assertEqual(self.matches("c-squared equals a-squared plus b-squared minus 2ab,",
+                                      "cosine, capital C."), ())
+        self.assertEqual([m.latex for m in self.matches("x equals 10 to the power of 1.", "Now y squared.")],
+                         ["x=10^{1}", "y^{2}"])
 
     def test_independent_cues_are_not_multiplied_or_duplicated(self):
         matches = self.matches("Consider x squared.", "We also have y cubed.", "z squared", "w cubed")

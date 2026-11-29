@@ -6,9 +6,9 @@ from transcriber.contract import Cue, TranscriptWindow
 from .explicit_notation import MASS_ENERGY, NAMED_SYMBOL_RULE, NAMED_SYMBOLS, recognize_explicit
 from .parser import MAX_PARSE_CHARS, ORDINAL_POWERS
 from .tokenizer import Form, Kind, MAX_SOURCE_CHARS, POSTFIX_MODIFIERS
-from .spoken_numbers import NUMERIC_TAIL_WORDS, tokenize_explicit
+from .spoken_numbers import NUMERIC_TAIL_WORDS, compact_variables, tokenize_explicit
 
-NARRATION_NOTATION_VERSION = "explicit-narration-v4"
+NARRATION_NOTATION_VERSION = "explicit-narration-v5"
 MAX_JOIN_CUES = 3
 MAX_GAP_MS = 1000
 MAX_JOIN_DURATION_MS = 30000
@@ -41,6 +41,8 @@ MASS_LEFT = re.compile(
 )
 MASS_SPLIT = re.compile(r"(?<!\w)" + MASS_ENERGY.pattern + r"(?!\w)", MASS_ENERGY.flags)
 SENTENCE_END = (".", "!", "?", ";", "…")
+EXPONENT_RESTART = re.compile(r"^\s*(?:power of|to the power of)\b", re.IGNORECASE)
+SPOKEN_EXPONENT = re.compile(r"\b(?:to the power of|raised to the power of|to the power|raised to)\s+.+$", re.IGNORECASE)
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,7 +97,11 @@ def mathematical(token, previous):
         return True
     if token.kind is Kind.WORD:
         return token.value.lower() in MATH_WORDS or (
-            word(token, "of") and previous is not None and previous.kind is Kind.FUNCTION
+            word(token, "of") and previous is not None and (
+                previous.kind is Kind.FUNCTION
+                or (previous.kind is Kind.SCOPE and previous.value == "quantity")
+                or (previous.kind is Kind.SYMBOL and previous.value in ("d", "D"))
+            )
         )
     return False
 
@@ -162,6 +168,10 @@ def prose_collision(run, before, after):
             return True
         if tail == "of" and last.kind in (Kind.NUMBER, Kind.FRACTION):
             return True
+        if last.kind is Kind.FRACTION and compact_variables(after.source_text):
+            return True
+        if last.kind in (Kind.NUMBER, Kind.FRACTION) and after.start == last.end:
+            return True
         if word(last, "square") and tail in ("meter", "meters", "metre", "metres", "feet", "foot", "inch", "inches", "mile", "miles", "centimeter", "centimeters", "kilometer", "kilometers"):
             return True
         if last.kind is Kind.SYMBOL and last.value in ("a", "A", "I", "i"):
@@ -225,6 +235,29 @@ def degree_context(source, run):
             or any(t.kind is Kind.RELATION for t in run))
 
 
+def compact_tail(run):
+    return (len(run) >= 3 and run[-3].kind in (Kind.NUMBER, Kind.FRACTION)
+            and all(t.kind is Kind.SYMBOL and len(t.source_text) == 1 for t in run[-2:])
+            and run[-2].end == run[-1].start)
+
+
+def incomplete_boundary(source, tokens, first, last):
+    run = tokens[first:last]
+    prefix = source[max(0, run[0].start - 64):run[0].start]
+    suffix = source[run[-1].end:run[-1].end + 64]
+    if re.search(r"\b(?:the quantity(?: of)?|d of|differential of|integral of|reciprocal of)\s*(?:the\s+)?[, ]*\s*$",
+                 prefix, re.IGNORECASE):
+        return True
+    if compact_tail(run) and re.match(r"\s*,\s*(?:sine|cosine|tangent|sin|cos|tan)\b",
+                                      suffix, re.IGNORECASE):
+        return True
+    if first > 0 and tokens[first - 1].source_text == "," and run[0].kind is Kind.FUNCTION:
+        prior = tokens[max(0, first - 4):first - 1]
+        if compact_tail(prior):
+            return True
+    return False
+
+
 def recognize_narration(source: str) -> tuple[NarrationNotation, ...]:
     if not isinstance(source, str) or len(source) > MAX_SOURCE_CHARS:
         raise ValueError("Invalid notation narration source")
@@ -256,6 +289,7 @@ def recognize_narration(source: str) -> tuple[NarrationNotation, ...]:
         numeric_unit = (after is not None and after.source_text in ("%", "‰", "‱")
                         and run[-1].kind in (Kind.NUMBER, Kind.FRACTION))
         if (end - start <= MAX_PARSE_CHARS and not (numeric_punctuation or numeric_suffix or numeric_unit)
+                and not incomplete_boundary(source, tokens, first, last)
                 and not punctuation_continuation(tokens, first, last)
                 and not prose_collision(run, before, after)):
             candidate = source[start:end]
@@ -346,7 +380,23 @@ def recognize_run(cues, first):
                  for match in recognize_narration(source))
 
 
-def recognize_window(window: TranscriptWindow) -> WindowNotation:
+def incomplete_following_cue(match, cue, next_cue):
+    if next_cue is None or not 0 <= next_cue.start_ms - cue.end_ms <= MAX_GAP_MS:
+        return False
+    last = match.spans[-1]
+    if cue.text[last.end:].strip(" \t,.!?;…"):
+        return False
+    source = " ".join(span.source_text for span in match.spans)
+    if SPOKEN_EXPONENT.search(source) is not None and EXPONENT_RESTART.match(next_cue.text) is not None:
+        return True
+    if (not cue.text.rstrip().endswith(SENTENCE_END)
+            and re.match(r"\s*(?:sine|cosine|tangent|sin|cos|tan)\b", next_cue.text, re.IGNORECASE)
+            and compact_tail(significant(source))):
+        return True
+    return False
+
+
+def recognize_window(window: TranscriptWindow, following_window=None) -> WindowNotation:
     if type(window) is not TranscriptWindow or any(type(cue) is not Cue for cue in window.cues):
         raise ValueError("Expected a validated transcript window")
     window = TranscriptWindow(window.identity, window.start_ms, window.end_ms, window.cues)
@@ -359,4 +409,15 @@ def recognize_window(window: TranscriptWindow) -> WindowNotation:
             continue
         matches.extend(recognize_run(window.cues[first:index], first))
         first = index
-    return WindowNotation(window.identity.cache_key(), window.start_ms, window.end_ms, tuple(matches))
+    following_cue = None
+    if (type(following_window) is TranscriptWindow and following_window.identity == window.identity
+            and following_window.start_ms == window.end_ms and following_window.cues
+            and type(following_window.cues[0]) is Cue):
+        following_cue = following_window.cues[0]
+    complete = []
+    for match in matches:
+        index = match.spans[-1].cue_index
+        next_cue = window.cues[index + 1] if index + 1 < len(window.cues) else following_cue
+        if not incomplete_following_cue(match, window.cues[index], next_cue):
+            complete.append(match)
+    return WindowNotation(window.identity.cache_key(), window.start_ms, window.end_ms, tuple(complete))

@@ -5,7 +5,7 @@ from .expression import (
 )
 from .tokenizer import GREEK
 
-LATEX_VERSION = "explicit-ast-latex-v3"
+LATEX_VERSION = "explicit-ast-latex-v4"
 
 LOWER_GREEK = {name: "\\" + name for name in GREEK if name != "omicron"}
 LOWER_GREEK["omicron"] = "o"
@@ -109,7 +109,7 @@ def to_latex(tree: Tree, source: str) -> str:
             return command_boundary(left + BINARY_TEX[node.op], right)
         if kind is Power:
             base = child(node.base, 4, equal=True)
-            if type(node.base) is Factorial:
+            if type(node.base) in (Factorial, Fraction):
                 base = delimited(emit(node.base))
             return base + "^{" + emit(unwrap(node.exponent)) + "}"
         if kind is Subscript:

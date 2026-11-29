@@ -130,6 +130,24 @@ class NotationArtifactTests(unittest.TestCase):
             self.assertTrue(prepare(root, IDENTITY, PROFILE, 3000)["reused"])
             self.assertEqual(path.read_bytes(), raw)
 
+    def test_artifact_uses_one_window_lookahead_without_joining_source_spans(self):
+        first = TranscriptWindow(IDENTITY, 0, 300000, (
+            Cue(290000, 294000, "x squared."),
+            Cue(295000, 300000, "48,597 is approximately equal to 10 to the power of 1."),
+        ))
+        second = TranscriptWindow(IDENTITY, 300000, 301000, (
+            Cue(300000, 301000, "power of 4.6866."),
+        ))
+        with patch("stem.notation_artifact.renderer_identity", return_value=RENDERER), \
+                patch("stem.notation_artifact.render_batch", return_value={"x^{2}": (fixture_png(), None)}) as render:
+            artifact = build_artifact(IDENTITY, PROFILE, 301000, iter((first, second)))
+        render.assert_called_once_with(["x^{2}"])
+        self.assertEqual(artifact["summary"]["candidate_count"], 1)
+        self.assertEqual(artifact["summary"]["window_count"], 2)
+        self.assertEqual(artifact["identity"]["transcript_sha256"],
+                         hashlib.sha256(canonical(first.to_json()) + b"\n" +
+                                        canonical(second.to_json()) + b"\n").hexdigest())
+
     def test_render_rejection_preserves_plain_narration_fallback(self):
         with patch("stem.notation_artifact.renderer_identity", return_value=RENDERER), \
                 patch("stem.notation_artifact.render_batch", return_value={"E=mc^{2}": (None, "svg_rejected")}):
