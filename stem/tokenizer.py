@@ -169,6 +169,10 @@ _PHRASE_PATTERNS = tuple(
 
 _EXPANDED_PHRASES = {
     **_PHRASES,
+    "the quantity of": (Kind.SCOPE, "quantity"),
+    "quantity of": (Kind.SCOPE, "quantity"),
+    "quantity": (Kind.SCOPE, "quantity"),
+    "end quantity": (Kind.SCOPE, "end_quantity"),
     "is approximately equal to": (Kind.RELATION, "approx"),
     "approximately equal to": (Kind.RELATION, "approx"),
     "approximately equals": (Kind.RELATION, "approx"),
@@ -198,6 +202,9 @@ _EXPANDED_SYMBOLS = {**_SYMBOLS, "≈": (Kind.RELATION, "approx"),
                      "‴": (Kind.MODIFIER, "triple_prime"), "°": (Kind.MODIFIER, "degrees")}
 POSTFIX_MODIFIERS = frozenset({"prime", "double_prime", "triple_prime", "degrees"})
 _HYPHENATED_POWER = re.compile(r"[-‐‑](squared|cubed)(?![\w])", re.IGNORECASE)
+
+
+ORDINAL_LITERAL = re.compile(r"(?:1st|2nd|3rd|[4-9]th|10th)(?![\w])", re.IGNORECASE)
 
 
 def word_char(char):
@@ -244,6 +251,9 @@ def tokenize(text: str, *, expanded=False) -> tuple[Token, ...]:
                 end += 1
             kind = Kind.EXPONENT if table is _SUPERSCRIPT else Kind.SUBSCRIPT
             value, form = "".join(table[c] for c in text[start:end]), Form.SYMBOLIC
+        elif expanded and (ordinal := ORDINAL_LITERAL.match(text, start)):
+            end = ordinal.end()
+            kind, value, form = Kind.WORD, ordinal.group().lower(), Form.SPOKEN
         elif match := _NUMBER.match(text, start):
             end = match.end()
             kind, value, form = Kind.NUMBER, match.group(), Form.SYMBOLIC

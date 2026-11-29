@@ -4,11 +4,11 @@ import re
 from transcriber.contract import Cue, TranscriptWindow
 
 from .explicit_notation import MASS_ENERGY, NAMED_SYMBOL_RULE, NAMED_SYMBOLS, recognize_explicit
-from .parser import MAX_PARSE_CHARS, ORDINAL_POWERS
+from .parser import MAX_PARSE_CHARS, EXPLICIT_ORDINALS, SYMBOLIC_ORDINALS
 from .tokenizer import Form, Kind, MAX_SOURCE_CHARS, POSTFIX_MODIFIERS
 from .spoken_numbers import NUMERIC_TAIL_WORDS, compact_variables, tokenize_explicit
 
-NARRATION_NOTATION_VERSION = "explicit-narration-v5"
+NARRATION_NOTATION_VERSION = "explicit-narration-v6"
 MAX_JOIN_CUES = 3
 MAX_GAP_MS = 1000
 MAX_JOIN_DURATION_MS = 30000
@@ -19,7 +19,7 @@ MATH_KINDS = frozenset({
     Kind.POWER_HINT, Kind.EXPONENT, Kind.SUBSCRIPT, Kind.FUNCTION,
     Kind.GROUP, Kind.SCOPE, Kind.MODIFIER,
 })
-MATH_WORDS = frozenset({"mc", "square", "factorial", "power", *ORDINAL_POWERS})
+MATH_WORDS = frozenset({"mc", "square", "factorial", "power", *EXPLICIT_ORDINALS, *SYMBOLIC_ORDINALS})
 CONTINUATION = frozenset({
     Kind.OPERATOR, Kind.RELATION, Kind.POWER, Kind.POWER_HINT,
 })
@@ -116,7 +116,7 @@ def starts_continuation(token):
         or token.kind in (Kind.EXPONENT, Kind.SUBSCRIPT)
         or (token.kind is Kind.MODIFIER and token.value in POSTFIX_MODIFIERS)
         or (token.kind is Kind.GROUP and token.value in (")", "]"))
-        or (token.kind is Kind.SCOPE and token.value in ("subscript", "end_exponent", "all_divided_by"))
+        or (token.kind is Kind.SCOPE and token.value in ("subscript", "end_exponent", "end_quantity", "all_divided_by"))
         or word(token, "factorial")
     )
 
@@ -126,7 +126,7 @@ def ends_continuation(token):
         token.kind in CONTINUATION or token.kind is Kind.FUNCTION
         or (token.kind is Kind.MODIFIER and token.value not in POSTFIX_MODIFIERS)
         or (token.kind is Kind.GROUP and token.value in ("(", "["))
-        or (token.kind is Kind.SCOPE and token.value != "end_exponent")
+        or (token.kind is Kind.SCOPE and token.value not in ("end_exponent", "end_quantity"))
         or word(token, "of")
     )
 

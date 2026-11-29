@@ -62,7 +62,7 @@ class ExplicitNotationLatexTests(unittest.TestCase):
                 self.assertEqual(result.source_text, spoken)
                 self.assertEqual(validate_latex(expected), expected)
         for source in ("x prime squared", "x to the minus n plus one", "absolute value of x plus y",
-                       "fourth root of x squared", "sine squared theta plus y", "x degrees", "two prime"):
+                       "fourth root of x squared plus y", "sine squared theta plus y", "x degrees", "two prime"):
             self.assertIsNone(recognize_explicit(source), source)
 
     def test_spoken_numbers_and_fractions(self):
@@ -117,8 +117,39 @@ class ExplicitNotationLatexTests(unittest.TestCase):
         for phrase in ("x equals 2kg", "x equals 2pm", "x equals 2cat",
                        "x equals 2abc", "x equals 2Hz", "x equals 2Pa", "x equals 2kW",
                        "x equals 2mA", "x equals 2ab cosine capital C",
-                       "d of pi r-squared h equals 0", "the quantity of d minus one-half squared"):
+                       "d of pi r-squared h equals 0", "the quantity of d minus one-half plus x"):
             self.assertIsNone(recognize_explicit(phrase), phrase)
+
+    def test_spoken_scope_and_exponents(self):
+        for spoken, expected in (
+            ("the quantity of d minus one-half squared equals five-fourths",
+             r"\left(d-\frac{1}{2}\right)^{2}=\frac{5}{4}"),
+            ("d times the quantity of d minus 1 equals the quantity of d minus one-half squared minus one-half squared",
+             r"d\times\left(d-1\right)=\left(d-\frac{1}{2}\right)^{2}-\left(\frac{1}{2}\right)^{2}"),
+            ("s equals one half times the quantity u plus v", r"s=\frac{1}{2}\times\left(u+v\right)"),
+            ("the quantity x plus y end quantity squared", r"\left(x+y\right)^{2}"),
+            ("a to the 3 fourths power", r"a^{\frac{3}{4}}"),
+            ("a to the negative first", "a^{-1}"),
+            ("3 to the negative second", "3^{-2}"),
+            ("a to the m over n power", r"a^{\frac{m}{n}}"),
+            ("10 to the 1 half power", r"10^{\frac{1}{2}}"),
+            ("10 to the 3rd power", "10^{3}"),
+            ("w to the nth power", "w^{n}"),
+            ("2 to the negative 3 eighths power", r"2^{-\frac{3}{8}}"),
+            ("x to the third power plus y", "x^{3}+y"),
+            ("fourth root of a cubed", r"\sqrt[4]{a^{3}}"),
+            ("eighth root of 2 cubed", r"\sqrt[8]{2^{3}}"),
+            ("37 squared equals 1,369", "37^{2}=1369"),
+        ):
+            with self.subTest(spoken=spoken):
+                result = recognize_explicit(spoken)
+                self.assertIsNotNone(result)
+                self.assertEqual(result.latex(), expected)
+                self.assertEqual(result.source_text, spoken)
+        for spoken in ("x to the third", "x to the m over n", "x to the n plus one",
+                       "the quantity x plus y minus z", "the quantity of b-x-squared",
+                       "fourth root of x squared plus y", "x to the 11th power"):
+            self.assertIsNone(recognize_explicit(spoken), spoken)
 
     def test_precedence_groups_and_fraction_scope(self):
         for source, expected in (

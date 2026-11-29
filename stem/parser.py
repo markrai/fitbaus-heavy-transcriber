@@ -12,6 +12,10 @@ MAX_PARSE_TOKENS = 256
 MAX_NESTING = 24
 ORDINAL_POWERS = {"second": "2", "third": "3", "fourth": "4", "fifth": "5",
                   "sixth": "6", "seventh": "7", "eighth": "8", "ninth": "9", "tenth": "10"}
+EXPLICIT_ORDINALS = {"first": "1", **ORDINAL_POWERS,
+                     "1st": "1", "2nd": "2", "3rd": "3",
+                     **{str(n) + "th": str(n) for n in range(4, 11)}}
+SYMBOLIC_ORDINALS = {"nth": "n", "mth": "m", "kth": "k"}
 ADDITIVE = frozenset({"+", "-", "+/-", "-/+"})
 MULTIPLICATIVE = frozenset({"*", "/", "dot"})
 
@@ -71,7 +75,8 @@ class _Parser:
     def boundary(self):
         return (self.peek() is None or self.is_token(Kind.RELATION)
                 or self.is_token(Kind.GROUP, ")") or self.is_token(Kind.GROUP, "]")
-                or self.is_token(Kind.SCOPE, "end_exponent"))
+                or self.is_token(Kind.SCOPE, "end_exponent")
+                or (self.explicit_notation and self.is_token(Kind.SCOPE, "end_quantity")))
 
     def tree(self):
         operands = [self.sum()]
@@ -183,6 +188,8 @@ class _Parser:
             operand = self.sum()
             ending = self.require(Kind.SCOPE, "end_exponent")
             return Group(Span(opening.start, ending.end), operand)
+        if self.explicit_notation:
+            return self.spoken_exponent()
         token = self.peek()
         if (token is not None and token.kind == Kind.WORD
                 and token.value.lower() in ORDINAL_POWERS):
@@ -201,6 +208,53 @@ class _Parser:
         if not self.boundary():
             raise ParseError("ambiguous_spoken_exponent")
         return exponent
+
+    def spoken_exponent(self):
+        sign = None
+        if self.is_token(Kind.OPERATOR) and self.peek().value in ("+", "-"):
+            sign = self.take()
+        token = self.peek()
+        ordinal = token is not None and token.kind is Kind.WORD and token.value.lower() in EXPLICIT_ORDINALS
+        symbolic_ordinal = token is not None and token.kind is Kind.WORD and token.value.lower() in SYMBOLIC_ORDINALS
+        if ordinal or symbolic_ordinal:
+            token = self.take()
+            value = (EXPLICIT_ORDINALS if ordinal else SYMBOLIC_ORDINALS)[token.value.lower()]
+            exponent = Number(token_span(token), value) if ordinal else Symbol(token_span(token), value)
+        else:
+            exponent = self.scalar()
+        divided = False
+        if self.is_token(Kind.OPERATOR, "/") and type(exponent) in (Number, Symbol):
+            self.take()
+            denominator = self.scalar()
+            if type(denominator) not in (Number, Symbol):
+                raise ParseError("ambiguous_fractional_exponent")
+            exponent = Binary(span(exponent, denominator), BinaryOp.DIVIDE, exponent, denominator)
+            divided = True
+        if self.word("power"):
+            ending = self.take()
+            exponent = Group(Span(exponent.span.start, ending.end), exponent)
+        elif divided or (symbolic_ordinal or ordinal and sign is None) or not self.boundary():
+            raise ParseError("ambiguous_spoken_exponent")
+        if sign is not None:
+            exponent = Unary(Span(sign.start, exponent.span.end), UnaryOp(sign.value), exponent)
+        return exponent
+
+    def quantity(self):
+        opening = self.require(Kind.SCOPE, "quantity")
+        start = self.position
+        with self.nested():
+            left = self.scalar()
+            if self.is_token(Kind.OPERATOR) and self.peek().value in ("+", "-") and self.peek().form is Form.SPOKEN:
+                op = self.take()
+                right = self.scalar()
+                operand = Binary(span(left, right), BinaryOp(op.value), left, right)
+                if self.is_token(Kind.EXPONENT) or self.boundary():
+                    if not self.is_token(Kind.SCOPE, "end_quantity"):
+                        return Group(Span(opening.start, operand.span.end), operand)
+            self.position = start
+            operand = self.sum()
+            ending = self.require(Kind.SCOPE, "end_quantity")
+        return Group(Span(opening.start, ending.end), operand)
 
     def scalar(self):
         token = self.take()
@@ -229,11 +283,14 @@ class _Parser:
         return Group(Span(opening.start, closing.end), operand)
 
     def atom(self):
+        if self.explicit_notation and self.is_token(Kind.SCOPE, "quantity"):
+            return self.quantity()
         if self.is_token(Kind.GROUP, "(") or self.is_token(Kind.GROUP, "["):
             return self.group()
         if self.is_token(Kind.FUNCTION):
             token = self.take()
-            if self.word("of"):
+            explicit_of = self.word("of")
+            if explicit_of:
                 self.take()
             if self.is_token(Kind.GROUP, "(") or self.is_token(Kind.GROUP, "["):
                 argument = self.group()
@@ -244,6 +301,12 @@ class _Parser:
                     argument = Unary(Span(sign.start, operand.span.end), UnaryOp(sign.value), operand)
                 else:
                     argument = self.scalar()
+                if (self.explicit_notation and explicit_of
+                        and token.value.startswith("root_") and type(argument) in (Number, Symbol)
+                        and self.is_token(Kind.EXPONENT)):
+                    exponent = self.take()
+                    argument = Power(Span(argument.span.start, exponent.end), argument,
+                                     Number(token_span(exponent), exponent.value))
                 if not self.boundary():
                     raise ParseError("ambiguous_function_argument")
             return Call(Span(token.start, argument.span.end), Function(token.value), argument)

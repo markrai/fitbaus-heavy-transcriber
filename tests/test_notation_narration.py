@@ -120,7 +120,7 @@ class NarrationNotationTests(unittest.TestCase):
                 self.assertEqual(self.pairs(source), [(phrase, latex)])
         for source in ("A prime example.", "A prime number.", "It is ninety degrees outside.",
                        "It is 90 degrees Fahrenheit.", "The temperature is 90 degrees.",
-                       "The absolute value of a property.", "Take the fourth root of x squared.",
+                       "The absolute value of a property.", "Take the fourth root of x squared plus y.",
                        "We have x to the negative n plus one.", "We have sine squared theta plus y."):
             with self.subTest(source=source):
                 self.assertEqual(self.pairs(source), [])
@@ -167,8 +167,7 @@ class NarrationNotationTests(unittest.TestCase):
             with self.subTest(source=source):
                 self.assertIn((spoken, tex), self.pairs(source))
         for source in (
-            "The quantity of d minus one-half squared equals five-fourths.",
-            "So we have d times the quantity of d minus 1 equals the quantity of d minus one-half squared minus one-half squared.",
+            "The quantity of d minus one-half plus x.",
             "d of pi r-squared h equals 0.",
             "d of 2 pi r-h plus 2 pi r-squared equals 0.",
             "c-squared equals the quantity of b-x-squared plus a-squared minus x-squared.",
@@ -180,6 +179,25 @@ class NarrationNotationTests(unittest.TestCase):
             "Take the reciprocal of the square root of x.",
             "x equals 0, 1, 3, 2, 5, 6, 4.", "n equals 2, 3, 4, etc.",
         ):
+            with self.subTest(source=source):
+                self.assertEqual(self.pairs(source), [])
+
+    def test_spoken_scope_preserves_full_source(self):
+        for source, spoken, tex in (
+            ("The quantity of d minus one-half squared equals five-fourths.",
+             "The quantity of d minus one-half squared equals five-fourths",
+             r"\left(d-\frac{1}{2}\right)^{2}=\frac{5}{4}"),
+            ("How should we define something like a to the 3 fourths power?",
+             "a to the 3 fourths power", r"a^{\frac{3}{4}}"),
+            ("The result is 10 to the 3rd power.", "10 to the 3rd power", "10^{3}"),
+            ("It must be the fourth root of a cubed.", "fourth root of a cubed", r"\sqrt[4]{a^{3}}"),
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(self.pairs(source), [(spoken, tex)])
+        for source in ("The quantity of b-x-squared plus a-squared minus x-squared.",
+                       "The reciprocal of the eighth root of 2 cubed.",
+                       "The quantity x plus y minus z.",
+                       "The first power tool is useful."):
             with self.subTest(source=source):
                 self.assertEqual(self.pairs(source), [])
 
@@ -275,6 +293,15 @@ class CueNotationTests(unittest.TestCase):
                                       "cosine, capital C."), ())
         self.assertEqual([m.latex for m in self.matches("x equals 10 to the power of 1.", "Now y squared.")],
                          ["x=10^{1}", "y^{2}"])
+
+    def test_quantity_scope_across_cues(self):
+        matches = self.matches("s equals one half times the", "quantity u plus v.")
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(matches[0].latex, r"s=\frac{1}{2}\times\left(u+v\right)")
+        self.assertEqual([span.source_text for span in matches[0].spans],
+                         ["s equals one half times the", "quantity u plus v"])
+        self.assertEqual(self.matches("s equals one half times the", "quantity u plus v.",
+                                      gap=MAX_GAP_MS + 1), ())
 
     def test_independent_cues_are_not_multiplied_or_duplicated(self):
         matches = self.matches("Consider x squared.", "We also have y cubed.", "z squared", "w cubed")
