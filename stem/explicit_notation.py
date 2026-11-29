@@ -4,9 +4,11 @@ import re
 from .expression import Tree, structural_key
 from .notation_latex import to_latex
 from .parser import MAX_PARSE_CHARS, ParseError, parse_tokens
-from .tokenizer import Form, Kind, Token, tokenize
+from .tokenizer import Form, GREEK, Kind, Token, tokenize
 
-NOTATION_VERSION = "explicit-notation-v1"
+NOTATION_VERSION = "explicit-notation-v2"
+NAMED_SYMBOL_RULE = "named_math_symbol"
+NAMED_SYMBOLS = frozenset(GREEK) | frozenset(name.capitalize() for name in GREEK) | {"hbar"}
 
 MASS_ENERGY = re.compile(
     r"e[ \t]*(?:equals|is equal to|=)[ \t]*(?P<m>m)[ \t]*(?P<c>c)"
@@ -60,6 +62,23 @@ def has_explicit_marker(tokens):
     )
 
 
+def named_symbol_tokens(tokens):
+    parts = tuple(token for token in tokens if token.kind is not Kind.WHITESPACE)
+    if not parts:
+        return False
+    coefficient = parts[0].kind is Kind.NUMBER
+    if coefficient:
+        parts = parts[1:]
+    if parts and parts[0].kind is Kind.MODIFIER and parts[0].value in ("uppercase", "lowercase"):
+        parts = parts[1:]
+    if not parts or parts[0].kind is not Kind.SYMBOL or parts[0].value not in NAMED_SYMBOLS:
+        return False
+    if len(parts) == 1:
+        return True
+    return (coefficient and len(parts) == 2 and parts[0].value == "pi"
+            and parts[1].kind is Kind.SYMBOL and parts[1].value in ("r", "R"))
+
+
 def recognize_explicit(source: str) -> ExplicitNotation | None:
     if not isinstance(source, str) or len(source) > MAX_PARSE_CHARS:
         raise ValueError("Invalid explicit notation source")
@@ -77,12 +96,13 @@ def recognize_explicit(source: str) -> ExplicitNotation | None:
         if canonical is not None:
             tree = parse_tokens(text, canonical, explicit_notation=True)
             return ExplicitNotation(start, start + len(text), text, tree, MASS_ENERGY_MARKER)
-        if not has_explicit_marker(tokens):
+        named = named_symbol_tokens(tokens)
+        if not named and not has_explicit_marker(tokens):
             return None
         if any(token.kind in (Kind.UNKNOWN, Kind.PUNCTUATION)
                for token in tokens):
             return None
         tree = parse_tokens(text, tokens, explicit_notation=True)
-        return ExplicitNotation(start, start + len(text), text, tree, "literal_expression")
+        return ExplicitNotation(start, start + len(text), text, tree, NAMED_SYMBOL_RULE if named else "literal_expression")
     except (ParseError, ValueError):
         return None

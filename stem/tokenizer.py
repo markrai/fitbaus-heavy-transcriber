@@ -120,6 +120,7 @@ _PHRASES = {
     "the quantity": (Kind.SCOPE, "quantity"),
     "all divided by": (Kind.SCOPE, "all_divided_by"),
     "h bar": (Kind.SYMBOL, "hbar"),
+    "h-bar": (Kind.SYMBOL, "hbar"),
 }
 
 _SYMBOLS = {

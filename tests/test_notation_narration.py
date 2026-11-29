@@ -47,7 +47,7 @@ class NarrationNotationTests(unittest.TestCase):
             "A squared away cabinet is useful.",
             "The square root of the problem is unclear.",
             "It is at least five people.",
-            "An ordinary story about pi.",
+            "An ordinary story about infinity.",
             "The result is x to the power of n plus one.",
             "Consider a plus b over c.",
             "Take the square root of x plus y.",
@@ -64,6 +64,31 @@ class NarrationNotationTests(unittest.TestCase):
         self.assertEqual(self.pairs("x squared and y squared"), [
             ("x squared", "x^{2}"), ("y squared", "y^{2}"),
         ])
+
+    def test_named_symbols_and_prose_collisions(self):
+        from stem.tokenizer import GREEK
+        from stem.notation_latex import LOWER_GREEK
+        for name in GREEK:
+            with self.subTest(name=name):
+                self.assertEqual(self.pairs("Use the Greek letter " + name + "."),
+                                 [(name, LOWER_GREEK[name])])
+        for source, phrase, latex in (
+            ("The value of pi is important.", "pi", r"\pi"),
+            ("Consider two pi r.", "two pi r", r"2\pi r"),
+            ("Use three theta here.", "three theta", r"3\theta"),
+            ("Use capital sigma here.", "capital sigma", r"\Sigma"),
+            ("Recall h-bar.", "h-bar", r"\hbar"),
+            ("Take π.", "π", r"\pi"),
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(self.pairs(source), [(phrase, latex)])
+        for source in ("Infinity is a concept.", "An infinity of possibilities.",
+                       "The river delta.", "Beta testing.", "An alpha version.",
+                       "Not one iota of evidence.", "A gamma ray.",
+                       "Omega-3 fatty acids.", "Raspberry Pi.", "Pi Day.",
+                       "Life of Pi.", "We ate pie.", "Two beta versions."):
+            with self.subTest(source=source):
+                self.assertEqual(self.pairs(source), [])
 
     def test_bounds_and_determinism(self):
         for source in (None, 4, "x" * 32769, "x\x00", "\ud800"):
