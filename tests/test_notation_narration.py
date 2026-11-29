@@ -294,6 +294,15 @@ class CueNotationTests(unittest.TestCase):
         self.assertEqual([m.latex for m in self.matches("x equals 10 to the power of 1.", "Now y squared.")],
                          ["x=10^{1}", "y^{2}"])
 
+    def test_quantity_scope_across_cues(self):
+        matches = self.matches("s equals one half times the", "quantity u plus v.")
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(matches[0].latex, r"s=\frac{1}{2}\times\left(u+v\right)")
+        self.assertEqual([span.source_text for span in matches[0].spans],
+                         ["s equals one half times the", "quantity u plus v"])
+        self.assertEqual(self.matches("s equals one half times the", "quantity u plus v.",
+                                      gap=MAX_GAP_MS + 1), ())
+
     def test_independent_cues_are_not_multiplied_or_duplicated(self):
         matches = self.matches("Consider x squared.", "We also have y cubed.", "z squared", "w cubed")
         self.assertEqual([m.latex for m in matches], ["x^{2}", "y^{3}", "z^{2}", "w^{3}"])
