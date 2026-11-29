@@ -305,7 +305,7 @@ class _Parser:
                 if division or not self.boundary():
                     raise ParseError("ambiguous_differential_argument")
                 if (type(argument) in (Symbol, Number, Fraction)
-                        and token.source_text.startswith("d ")
+                        and token.source_text.split()[0] == "d"
                         and not self.is_token(Kind.RELATION)):
                     raise ParseError("ambiguous_differential_symbol")
         return Call(Span(token.start, argument.span.end), Function.DIFFERENTIAL, argument)
@@ -345,9 +345,14 @@ class _Parser:
                 if (self.explicit_notation and token.value in TRIG_FUNCTIONS
                         and self.is_token(Kind.MODIFIER, "degrees")):
                     marker = self.take()
-                    if type(argument) is not Number:
+                    if type(argument) is Number:
+                        argument = Postfix(Span(argument.span.start, marker.end), PostfixOp.DEGREES, argument)
+                    elif type(argument) is Unary and type(argument.operand) is Number:
+                        degrees = Postfix(Span(argument.operand.span.start, marker.end),
+                                          PostfixOp.DEGREES, argument.operand)
+                        argument = Unary(Span(argument.span.start, marker.end), argument.op, degrees)
+                    else:
                         raise ParseError("ambiguous_angular_argument")
-                    argument = Postfix(Span(argument.span.start, marker.end), PostfixOp.DEGREES, argument)
                 if not self.boundary():
                     raise ParseError("ambiguous_function_argument")
             return Call(Span(token.start, argument.span.end), Function(token.value), argument)

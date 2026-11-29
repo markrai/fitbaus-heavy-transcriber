@@ -203,6 +203,7 @@ class NarrationNotationTests(unittest.TestCase):
             ("Our formula now reads c-squared equals a-squared plus b-squared minus 2ab, cosine, capital C.",
              "c-squared equals a-squared plus b-squared minus 2ab, cosine, capital C",
              r"c^{2}=a^{2}+b^{2}-2ab\cos\left(C\right)"),
+            ("The cosine of negative 45 degrees.", "cosine of negative 45 degrees", r"\cos\left(-45^{\circ}\right)"),
             ("The sine of 45 degrees is about 0.7071.", "sine of 45 degrees is about 0.7071",
              r"\sin\left(45^{\circ}\right)\approx0.7071"),
             ("We get d of pi r-squared h equals 0.", "d of pi r-squared h equals 0",

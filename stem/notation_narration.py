@@ -248,6 +248,10 @@ def incomplete_boundary(source, tokens, first, last):
     if re.search(r"\b(?:the quantity(?: of)?|d of|differential of|integral of|reciprocal of)\s*(?:the\s+)?[, ]*\s*$",
                  prefix, re.IGNORECASE):
         return True
+    if (any(trig_token(t) for t in run)
+            and any(t.kind is Kind.MODIFIER and t.value == "degrees" for t in run)
+            and re.match(r"\s+is\s+about\b", suffix, re.IGNORECASE)):
+        return True
     if compact_tail(run) and re.match(r"\s*,\s*(?:sine|cosine|tangent|sin|cos|tan)\b",
                                       suffix, re.IGNORECASE):
         return True
