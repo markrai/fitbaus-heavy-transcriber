@@ -4,9 +4,9 @@ from .expression import (
     Postfix, PostfixOp, Relation, RelationOp, Subscript, Symbol, Tree, Unary, UnaryOp, validate,
 )
 from .tokenizer import GREEK
-from .spoken_numbers import TRIG_FUNCTIONS
+from .spoken_numbers import TRIG_FUNCTIONS, CALCULUS_QUANTITIES
 
-LATEX_VERSION = "explicit-ast-latex-v6"
+LATEX_VERSION = "explicit-ast-latex-v7"
 
 LOWER_GREEK = {name: "\\" + name for name in GREEK if name != "omicron"}
 LOWER_GREEK["omicron"] = "o"
@@ -113,7 +113,8 @@ def to_latex(tree: Tree, source: str) -> str:
             return command_boundary(left + BINARY_TEX[node.op], right)
         if kind is Power:
             base = child(node.base, 4, equal=True)
-            if type(node.base) in (Factorial, Fraction):
+            if (type(node.base) in (Factorial, Fraction)
+                    or (type(node.base) is Call and node.base.function.value in CALCULUS_QUANTITIES)):
                 base = delimited(emit(node.base))
             return base + "^{" + emit(unwrap(node.exponent)) + "}"
         if kind is Subscript:
@@ -130,6 +131,12 @@ def to_latex(tree: Tree, source: str) -> str:
             argument = emit(unwrap(node.argument))
             if node.function is Function.DIFFERENTIAL:
                 return "d" + delimited(argument)
+            if node.function is Function.DIFFERENTIAL_QUANTITY:
+                return "d" + argument
+            if node.function is Function.DELTA_QUANTITY:
+                return r"\delta " + argument
+            if node.function is Function.UPPER_DELTA_QUANTITY:
+                return r"\Delta " + argument
             if node.function is Function.SQRT:
                 return r"\sqrt{" + argument + "}"
             if node.function is Function.CBRT:

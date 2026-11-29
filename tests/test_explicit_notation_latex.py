@@ -178,6 +178,36 @@ class ExplicitNotationLatexTests(unittest.TestCase):
                        "x is about 3", "sine of 45 degrees is about"):
             self.assertIsNone(recognize_explicit(source), source)
 
+    def test_calculus_quantities_keep_case_and_power_scope(self):
+        for spoken, expected in (
+            ("dA equals 2x dy", "dA=2xdy"),
+            ("dL squared equals dx squared plus dy squared",
+             r"\left(dL\right)^{2}=\left(dx\right)^{2}+\left(dy\right)^{2}"),
+            ("dA equals d of four-thirds x cubed", r"dA=d\left(\frac{4}{3}x^{3}\right)"),
+            ("delta A is approximately equal to 2x delta y", r"\delta A\approx2x\delta y"),
+            ("capital delta A is approximately equal to 2x capital delta y",
+             r"\Delta A\approx2x\Delta y"),
+            ("ΔA equals 2x Δy", r"\Delta A=2x\Delta y"),
+            ("δA equals 2x δy", r"\delta A=2x\delta y"),
+            ("ΔA equals δy", r"\Delta A=\delta y"),
+            ("ΔL squared equals ΔX squared plus ΔY squared",
+             r"\left(\Delta L\right)^{2}=\left(\Delta X\right)^{2}+\left(\Delta Y\right)^{2}"),
+            ("ΔA divided by ΔW", r"\frac{\Delta A}{\Delta W}"),
+            ("lowercase delta L squared equals delta X squared plus delta Y squared",
+             r"\left(\delta L\right)^{2}=\left(\delta X\right)^{2}+\left(\delta Y\right)^{2}"),
+            ("delta A divided by delta W", r"\frac{\delta A}{\delta W}"),
+        ):
+            with self.subTest(spoken=spoken):
+                result = recognize_explicit(spoken)
+                self.assertIsNotNone(result)
+                self.assertEqual(result.latex(), expected)
+                self.assertEqual(result.source_text, spoken)
+                self.assertEqual(validate_latex(expected), expected)
+        for source in ("dx", "dL squared", "dV equals zero", "x equals 2dL", "delta A",
+                       "ΔArea equals Δy", "Δα equals Δy", "ΔA",
+                       "d of 2 pi r-h plus 2 pi r-squared equals 0", "differential of x plus y"):
+            self.assertIsNone(recognize_explicit(source), source)
+
     def test_precedence_groups_and_fraction_scope(self):
         for source, expected in (
             ("a+b*c", r"a+b\times c"),

@@ -262,6 +262,60 @@ def normalize_function_tokens(source, tokens):
     return result
 
 
+CALCULUS_QUANTITIES = frozenset({"d_quantity", "delta_quantity", "Delta_quantity"})
+COMPACT_DIFFERENTIALS = frozenset({"dx", "dy", "dz", "dt", "dr", "dh", "dw", "du", "dv",
+                                   "ds", "dA", "dL", "dS", "dV", "dW", "dX", "dY", "dR", "dT"})
+
+
+def latin_variable(token):
+    return (token.kind is Kind.SYMBOL and len(token.value) == 1
+            and token.value.isascii() and token.value.isalpha())
+
+
+def normalize_calculus_tokens(source, tokens):
+    result = []
+    i = 0
+    while i < len(tokens):
+        token = tokens[i]
+        if (token.kind is Kind.WORD and len(token.source_text) == 2
+                and token.source_text[0] in ("Δ", "δ")
+                and token.source_text[1].isascii() and token.source_text[1].isalpha()):
+            prefix, variable = token.source_text
+            value = "Delta_quantity" if prefix == "Δ" else "delta_quantity"
+            result.append(Token(Kind.FUNCTION, value, Form.SYMBOLIC,
+                                token.start, token.start + 1, prefix))
+            result.append(Token(Kind.SYMBOL, variable, Form.SYMBOLIC,
+                                token.start + 1, token.end, variable))
+            i += 1
+            continue
+        if token.kind is Kind.WORD and token.source_text in COMPACT_DIFFERENTIALS:
+            result.append(Token(Kind.FUNCTION, "d_quantity", Form.SYMBOLIC,
+                                token.start, token.start + 1, "d"))
+            result.append(Token(Kind.SYMBOL, token.source_text[1], Form.SYMBOLIC,
+                                token.start + 1, token.end, token.source_text[1]))
+            i += 1
+            continue
+        delta_index = i
+        explicit_case = None
+        if token.kind is Kind.MODIFIER and token.value in ("uppercase", "lowercase") and i + 1 < len(tokens):
+            delta_index += 1
+            explicit_case = token.value
+        delta = tokens[delta_index]
+        if (delta.kind is Kind.SYMBOL and delta.value in ("delta", "Delta")
+                and delta_index + 1 < len(tokens)
+                and latin_variable(tokens[delta_index + 1])
+                and horizontal_gap(source, delta, tokens[delta_index + 1])
+                and (explicit_case is None or horizontal_gap(source, token, delta))):
+            upper = explicit_case == "uppercase" or (explicit_case is None and delta.value == "Delta")
+            result.append(Token(Kind.FUNCTION, "Delta_quantity" if upper else "delta_quantity",
+                                delta.form, token.start, delta.end, source[token.start:delta.end]))
+            i = delta_index + 1
+            continue
+        result.append(token)
+        i += 1
+    return result
+
+
 def tokenize_explicit(source):
     raw = tokenize(source, expanded=True)
     significant = tuple(t for t in raw if t.kind is not Kind.WHITESPACE)
@@ -365,7 +419,7 @@ def tokenize_explicit(source):
         i = j
     result = []
     cursor = 0
-    for token in normalize_function_tokens(source, expand_compact_products(source, merged)):
+    for token in normalize_function_tokens(source, expand_compact_products(source, normalize_calculus_tokens(source, merged))):
         if token.start > cursor:
             result.append(Token(Kind.WHITESPACE, source[cursor:token.start], Form.RAW,
                                 cursor, token.start, source[cursor:token.start]))
