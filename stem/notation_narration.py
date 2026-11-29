@@ -141,6 +141,11 @@ def prose_collision(run, before, after):
     if (before is not None and before.kind is Kind.UNKNOWN
             or after is not None and after.kind is Kind.UNKNOWN):
         return True
+    if (len(run) == 3 and first.kind is Kind.SYMBOL and first.form is Form.SPOKEN
+            and first.value == "omega" and run[1].source_text == "-"
+            and run[1].start == first.end and last.kind is Kind.NUMBER
+            and last.start == run[1].end and last.value in ("3", "6", "9")):
+        return True
     if after is not None and after.kind is Kind.WORD:
         tail = after.value.lower()
         if tail in PARTIAL_WORDS:
@@ -174,15 +179,15 @@ def named_symbol_context(source, tokens, first, last):
     suffix = source[run[-1].end:].lstrip().lower()
     if (before is not None and before.value.lower() in SYMBOL_PROSE_BEFORE
             or after is not None and after.value.lower() in SYMBOL_PROSE_AFTER
-            or re.search(r"\\b(?:raspberry|life of|river)\\s*$", prefix)
-            or re.match(r"[-–]\\s*\\d", suffix)
-            or re.match(r"of\\s+(?:evidence|truth|difference)", suffix)):
+            or re.search(r"\b(?:raspberry|life of|river)\s*$", prefix)
+            or re.match(r"[-–]\s*\d", suffix)
+            or re.match(r"of\s+(?:evidence|truth|difference)", suffix)):
         return False
     if any(t.kind is Kind.MODIFIER for t in run):
         return True
     if (before is not None and before.value.lower() in SYMBOL_CONTEXT
             or after is not None and after.value.lower() == "symbol"
-            or re.search(r"\\b(?:denoted by|represented by|value of|angle of)\\s*$", prefix)):
+            or re.search(r"\b(?:denoted by|represented by|value of|angle of)\s*$", prefix)):
         return True
     return named.value.lower() in UNAMBIGUOUS_NAMES
 
