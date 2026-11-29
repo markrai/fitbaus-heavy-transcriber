@@ -5,9 +5,10 @@ import json
 import os
 from pathlib import Path
 import sys
-import warnings
+import subprocess
 
-from heavy import MAX_BOOK_MS, ROOT, TranscriberServer, valid_bearer
+from abs_auth import authenticate
+from heavy import MAX_BOOK_MS, ROOT, SourceError, TranscriberServer, valid_bearer
 from transcriber.contract import AudioIdentity
 
 from epub_enrichment import DIGEST, MAX_ARTIFACT_BYTES, canonical
@@ -76,18 +77,35 @@ def publish(root, candidate_id, server, token):
     return server.stage_notation(token, candidate_id, raw, value["identity"], count)
 
 
-def read_token(token_stdin):
-    if token_stdin:
-        token = sys.stdin.readline(8194).rstrip("\r\n")
-    else:
-        if not sys.stdin.isatty():
-            raise ValueError("Use --token-stdin for noninteractive credentials")
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", getpass.GetPassWarning)
-            token = getpass.getpass("Audiobookshelf access token or API key: ")
+def read_token():
+    token = sys.stdin.readline(8194).rstrip("\r\n")
     if not valid_bearer(token):
         raise ValueError("Invalid Audiobookshelf access token")
     return token
+
+
+def publish_authenticated(root, candidate_id, server, address):
+    _, value = read_candidate(root, candidate_id)
+    identity = value["identity"]
+    config = server.configuration()
+    if identity["source_id"] != config["source_id"] or identity["profile"] != config["profile"]:
+        raise ValueError("Candidate does not match configured source or profile")
+    if not sys.stdin.isatty():
+        raise ValueError("Use --token-stdin for noninteractive credentials")
+    if address.startswith("http://"):
+        print("Audiobookshelf credentials travel over unencrypted HTTP; use only a trusted LAN.")
+        if input("Continue? [y/N]: ").strip().lower() != "y":
+            raise ValueError("Audiobookshelf login cancelled")
+    library = authenticate(address, config["source_id"])
+
+    def transfer(token):
+        current = library.source.manifest(identity["item_id"], token)
+        expected = AudioIdentity(identity["source_id"], identity["item_id"], identity["audio_revision"])
+        if current.identity != expected or current.duration_ms != identity["duration_ms"]:
+            raise ValueError("Audio revision changed; prepare a new notation candidate")
+        return publish(root, candidate_id, server, token)
+
+    return library.authorized(transfer)
 
 
 def main(argv=None):
@@ -96,16 +114,23 @@ def main(argv=None):
     parser.add_argument("--work-dir", type=Path, default=ROOT / "work")
     parser.add_argument("--ssh-host", default=os.environ.get("FITBAUS_SSH_HOST"))
     parser.add_argument("--remote-dir", default=os.environ.get("FITBAUS_REMOTE_DIR"))
+    parser.add_argument("--abs-url", default=os.environ.get("FITBAUS_ABS_URL"),
+                        help="Audiobookshelf base URL (or FITBAUS_ABS_URL)")
     parser.add_argument("--token-stdin", action="store_true")
     args = parser.parse_args(argv)
     if not args.ssh_host or not args.remote_dir:
         parser.error("Configure --ssh-host and --remote-dir or the FITBAUS environment variables")
+    if not args.token_stdin and not args.abs_url:
+        parser.error("Configure --abs-url or FITBAUS_ABS_URL, or use --token-stdin")
     try:
         server = TranscriberServer(args.ssh_host, args.remote_dir)
-        result = publish(args.work_dir, args.candidate_id, server, read_token(args.token_stdin))
+        if args.token_stdin:
+            result = publish(args.work_dir, args.candidate_id, server, read_token())
+        else:
+            result = publish_authenticated(args.work_dir, args.candidate_id, server, args.abs_url)
         print(json.dumps(result, sort_keys=True))
     except (OSError, ValueError, RuntimeError, TypeError, KeyError, AttributeError, RecursionError,
-            EOFError, KeyboardInterrupt, getpass.GetPassWarning):
+            EOFError, KeyboardInterrupt, getpass.GetPassWarning, SourceError, subprocess.TimeoutExpired):
         print("Notation staging failed: check candidate, retained checkpoints, source access, SSH and server version",
               file=sys.stderr)
         return 1
