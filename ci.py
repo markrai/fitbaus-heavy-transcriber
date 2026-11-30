@@ -13,7 +13,7 @@ from test_suite import test_paths
 
 ROOT = Path(__file__).resolve().parent
 UPSTREAM_URL = "https://github.com/markrai/fitbaus-transcriber.git"
-UPSTREAM_SHA = "d351de633a17aaad320a6aa210adf8c34867f102"
+UPSTREAM_SHA = "13c256119aba471b902175bb829876a2656fa86c"
 
 
 def run(*args, cwd=ROOT):
@@ -70,8 +70,11 @@ def core_steps():
         ("[Core] Delivery renderer dependencies", lambda: run(
             npm_command(), "install", "--ignore-scripts", "--no-audit", "--no-fund",
             cwd=ROOT / "delivery_renderer")),
+        ("[Core] Shared notation renderer dependencies", lambda: run(
+            npm_command(), "install", "--ignore-scripts", "--no-audit", "--no-fund",
+            cwd=ROOT / ".upstream" / "transcriber" / "stem" / "delivery_renderer")),
         ("[Core] Python compilation", lambda: run(
-            sys.executable, "-m", "compileall", "-q", "app.py", "heavy.py", "companions.py", "epub_inventory.py", "epub_alignment.py", "epub_assets.py", "epub_timing.py", "epub_enrichment.py", "epub_delivery.py", "epub_raster_worker.py", "epub_vector.py", "visual_review.py",
+            sys.executable, "-m", "compileall", "-q", "app.py", "heavy.py", "companions.py", "epub_inventory.py", "epub_alignment.py", "epub_assets.py", "epub_timing.py", "epub_enrichment.py", "epub_delivery.py", "epub_vector.py", "visual_review.py",
             "ci.py", "test_suite.py", *(str(path.relative_to(ROOT)) for path in test_paths("core")))),
         ("[Core] Unit tests", lambda: run(sys.executable, "test_suite.py", "core")),
     ]

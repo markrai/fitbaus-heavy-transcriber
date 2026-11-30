@@ -12,7 +12,7 @@ from transcriber.stem import latex_validation
 
 class SharedStemEngineTests(unittest.TestCase):
     def test_compatibility_modules_are_canonical_modules(self):
-        for name in ("tokenizer", "spoken_numbers", "expression", "parser", "explicit_notation", "notation_latex", "notation_narration"):
+        for name in ("tokenizer", "spoken_numbers", "expression", "parser", "explicit_notation", "notation_latex", "notation_narration", "notation_render"):
             with self.subTest(name=name):
                 legacy = importlib.import_module("stem." + name)
                 canonical = importlib.import_module("transcriber.stem." + name)
@@ -21,6 +21,23 @@ class SharedStemEngineTests(unittest.TestCase):
                                  Path(__file__).resolve().parents[1] / ".upstream" / "transcriber" / "stem")
         self.assertIs(dictionary.validate_latex, latex_validation.validate_latex)
         self.assertIs(dictionary.COMMANDS, latex_validation.COMMANDS)
+
+    def test_epub_and_notation_share_validation_and_normalization(self):
+        import epub_delivery
+        import epub_vector
+        from transcriber import png
+        from transcriber.stem import notation_render, raster, svg_validation
+
+        self.assertIs(epub_delivery.png_dimensions, png.png_dimensions)
+        self.assertIs(epub_delivery.DeliveryError, png.DeliveryError)
+        self.assertIs(epub_delivery.normalize_raster, raster.normalize_raster)
+        self.assertIs(notation_render.normalize_raster, raster.normalize_raster)
+        self.assertIs(epub_vector.svg, svg_validation.svg)
+        self.assertIs(epub_vector.VectorRejected, svg_validation.VectorRejected)
+        self.assertIs(notation_render.svg, svg_validation.svg)
+        self.assertFalse((Path(__file__).resolve().parents[1] / "delivery_renderer" /
+                          "notation-worker.mjs").exists())
+        self.assertTrue((notation_render.RENDERER / "notation-worker.mjs").is_file())
 
     def test_research_binding_includes_actual_shared_sources(self):
         import hashlib

@@ -103,7 +103,7 @@ class VectorTests(unittest.TestCase):
         for raw in (b'<!DOCTYPE math><math/>', b'<math><mi>x</mi></math>'):
             with self.assertRaises(VectorRejected):
                 mathml(raw)
-        with patch("epub_vector.MAX_NODES", 1), self.assertRaises(VectorRejected):
+        with patch("transcriber.stem.svg_validation.MAX_NODES", 1), self.assertRaises(VectorRejected):
             mathml(MATH)
         with self.assertRaises(VectorRejected):
             svg(SVG.replace(b"0 0 1200 600", b"0 0 0 600"))

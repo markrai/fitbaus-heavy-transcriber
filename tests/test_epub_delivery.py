@@ -67,7 +67,7 @@ class DeliveryTests(unittest.TestCase):
         self.assertIsNone(reason)
         with Image.open(io.BytesIO(base64.b64decode(output["payload_base64"]))) as image:
             self.assertEqual(image.info, {})
-        with patch("epub_delivery.subprocess.run", side_effect=subprocess.TimeoutExpired("worker", 10)):
+        with patch("transcriber.stem.raster.subprocess.run", side_effect=subprocess.TimeoutExpired("worker", 10)):
             self.assertEqual(normalize_raster({"media_type": "image/png", "payload": b"x"}),
                              (None, "decode_timeout"))
 
