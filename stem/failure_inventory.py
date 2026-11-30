@@ -137,25 +137,27 @@ def hint_names(cue, following):
 
 
 def context_rows(window, index, previous, following):
-    rows = [(window.start_ms, i, cue) for i, cue in enumerate(window.cues)]
-    if previous is not None:
+    first = max(0, index - 2)
+    last = min(len(window.cues), index + 3)
+    rows = [(window.start_ms, i, window.cues[i]) for i in range(first, last)]
+    if previous is not None and index < 2:
         rows = [(previous.start_ms, i, previous.cues[i])
-                for i in range(max(0, len(previous.cues) - 2), len(previous.cues))] + rows
-    if following is not None:
-        rows += [(following.start_ms, i, cue) for i, cue in enumerate(following.cues[:2])]
-    offset = min(2, len(previous.cues)) if previous is not None else 0
-    center = offset + index
+                for i in range(max(0, len(previous.cues) - (2 - index)), len(previous.cues))] + rows
+    if following is not None and index + 3 > len(window.cues):
+        rows += [(following.start_ms, i, cue)
+                 for i, cue in enumerate(following.cues[:index + 3 - len(window.cues)])]
     return [{"window_start_ms": start, "cue_index": i, **asdict(cue),
              "anchor": start == window.start_ms and i == index}
-            for start, i, cue in rows[max(0, center - 2):center + 3]]
+            for start, i, cue in rows]
 
 
-def build(scope, windows, *, seed=42, per_queue=60):
+def build(scope, windows, *, seed=42, per_queue=60, incident=False):
     if type(seed) is not int or not 0 <= seed < 2**32 or type(per_queue) is not int or not 1 <= per_queue <= 100:
         raise ValueError("Invalid review sampling configuration")
     identity, records = validate_source(scope, windows)
     key = identity.cache_key()
-    groups = [partition(seed, key, window.start_ms) for window in windows]
+    groups = ["development" if incident else partition(seed, key, window.start_ms)
+              for window in windows]
     heaps = {name: [] for name in ("uniform", *CATEGORIES)}
     counts = Counter()
     hints = Counter()
@@ -209,7 +211,7 @@ def build(scope, windows, *, seed=42, per_queue=60):
             if category:
                 offer(heaps[category], per_queue, row, rank(seed, category, case_id))
     if not counts["scanned_cues"]:
-        raise ValueError("No development cues outside partition edges; more retained narration is needed")
+        raise ValueError("No development cues outside partition edges; use --incident for a development-only source")
     selected = {}
     for queue, heap in heaps.items():
         for row in ordered(heap):
@@ -220,7 +222,7 @@ def build(scope, windows, *, seed=42, per_queue=60):
             "source_snapshot_sha256": digest({"scope": scope, "windows": records}),
             "source_windows": records, "policy": [NOTATION_VERSION, LATEX_VERSION, NARRATION_NOTATION_VERSION],
             "implementation_sha256": digest(source_hashes(("failure_inventory.py",))),
-            "seed": seed, "block_ms": BLOCK_MS, "partition": "development",
+            "seed": seed, "block_ms": BLOCK_MS, "partition": "incident_development_only" if incident else "development",
             "per_queue": per_queue, "window_counts": dict(window_counts),
             "counts": dict(counts), "hint_counts": dict(hints), "cases": list(selected.values()),
             "labels_complete": False, "recognition_qualified": False}
@@ -234,7 +236,8 @@ def report_html(pack):
              '<style>body{font:16px system-ui;max-width:1000px;margin:40px auto;padding:0 20px;color:#222;background:#fafafa}article{border:1px solid #ccc;background:white;padding:18px;margin:18px 0;border-radius:8px}pre{white-space:pre-wrap;overflow-wrap:anywhere}mark{background:#ffe28a}.muted{color:#666}code{overflow-wrap:anywhere}</style>',
              '<h1>STEM failure inventory</h1><p>Development sample only. Hints and matches are review candidates, not truth labels or measured errors. LaTeX is shown as text. No holdout narration is included.</p>',
              '<pre>' + escape(json.dumps({"scope": pack["scope"], "counts": pack["counts"],
-                                         "window_counts": pack["window_counts"], "policy": pack["policy"]}, indent=2)) + '</pre>']
+                                         "window_counts": pack["window_counts"], "policy": pack["policy"],
+                                         "partition": pack["partition"]}, indent=2)) + '</pre>']
     for case in pack["cases"]:
         parts.append('<article><h2>' + escape(" · ".join(case["review_queues"])) + '</h2><p class="muted">'
                      + escape(str(case["start_ms"]) + " ms · " + case["id"]) + '</p>')
@@ -283,6 +286,8 @@ def main(argv=None):
     parser.add_argument("--profile-key")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--per-queue", type=int, default=60)
+    parser.add_argument("--incident", action="store_true",
+                        help="Treat entire audiobook as development-only; exclude from future holdout")
     parser.add_argument("--name", required=True)
     args = parser.parse_args(argv)
     if args.vega_export is not None and args.profile_key is not None:
@@ -290,15 +295,16 @@ def main(argv=None):
     try:
         scope, windows = (export_scope(args.vega_export) if args.vega_export is not None
                           else checkpoint_scope(args.work_dir, args.book, args.profile_key))
-        pack, elapsed = build(scope, windows, seed=args.seed, per_queue=args.per_queue)
+        pack, elapsed = build(scope, windows, seed=args.seed, per_queue=args.per_queue, incident=args.incident)
         paths = save(pack, args.name)
         print(json.dumps({"inventory_sha256": pack["inventory_sha256"], "policy": pack["policy"],
                           "counts": pack["counts"], "window_counts": pack["window_counts"],
                           "hint_counts": pack["hint_counts"], "review_cases": len(pack["cases"]),
                           "elapsed_seconds": round(elapsed, 3), "recognition_qualified": False,
                           "outputs": [str(path) for path in paths]}, indent=2))
-    except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError):
-        parser.exit(1, "Failure inventory could not be created; check retained source, report name and limits.\n")
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError) as error:
+        parser.exit(1, "Failure inventory failed: " + type(error).__name__ +
+                    "; check retained source, report name and limits. If no development windows remain, use --incident.\n")
 
 
 if __name__ == "__main__":

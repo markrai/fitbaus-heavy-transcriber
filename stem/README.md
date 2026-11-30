@@ -532,8 +532,10 @@ Get-Content -Raw .\tools\export_retained_transcripts.py | ssh vega "cd ~/dev/pro
 $scope = '<exact-scope-id>'
 New-Item -ItemType Directory -Force .\work\stem-qualification | Out-Null
 Get-Content -Raw .\tools\export_retained_transcripts.py | ssh vega "cd ~/dev/project/fitbaus-transcriber && docker compose exec -T transcriber python - --scope $scope" | Set-Content -Encoding UTF8 .\work\stem-qualification\elegant-source.json
-py -3.12 -m stem.failure_inventory --vega-export .\work\stem-qualification\elegant-source.json --name elegant-baseline
+py -3.12 -m stem.failure_inventory --vega-export .\work\stem-qualification\elegant-source.json --name elegant-baseline --incident
 ```
 
 
 Check SSH exit status and the generated JSON. The report writes exclusive JSON and escaped, self-contained HTML files under work/stem-qualification (open the HTML locally). Independent hint patterns include function application, operators, named symbols, calculus and older formula hints; they are intentionally permissive. Uniform anchors and four discovery queues (hint without match, hint with symbol-only matches, hint with an expression, other recognized) use deterministic bounded sampling; a cue selected by multiple queues is stored once with all memberships. Each case contains the exact anchor and up to two nearby cues each side plus actual canonical recognizer spans and LaTeX for annotations touching the anchor. A cross-cue expression counts once at the window level, while cue-level categories can count multiple touched cues. None of these categories is a correctness label. The JSON expected field remains null pending independent review. The HTML exposes baseline outputs for development only; it is not a blind labeling UI. Do not use discovery queues to estimate population precision or recall. S.2I.0B must implement independent labels, scoring, and holdout handling. No runtime grammar or policy changes; no accuracy claim until labels and actual local results exist.
+
+For the reported incident book, `--incident` explicitly marks all retained windows development-only. Never use any profile of that audiobook as blind holdout after this review. Use ordinary partitioned mode for other books; do not tune the partition seed after inspecting results. The sample report stores queue membership and exact baseline spans, not mathematical ground truth.
