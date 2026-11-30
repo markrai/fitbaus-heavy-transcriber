@@ -511,3 +511,29 @@ No mathematical rules, policy versions, renderer, artifact schema or publication
 ## S.2G.7B.2: Canonical renderer migration
 
 The notation renderer now resolves to the actual canonical module from pinned Transcriber revision `13c256119aba471b902175bb829876a2656fa86c`. The identical local notation worker is removed. Common SVG validation, PNG structural validation and raster normalization/worker are shared with EPUB delivery; the EPUB-specific MathML preflight and white-background worker remain local and unchanged. Core CI provisions the shared notation worker's npm dependencies in the ignored upstream directory and retains the independent local EPUB dependency installation. No worker is copied or modified in the pinned checkout. Separate npm installations avoid cross-directory resolution or platform-dependent symlinks; disk usage can be higher. Existing public CLI, annotation format, renderer policy, and worker bytes are unchanged. The generated lockfile identity may differ if dependency resolution changes; transitive dependency locking and full-book cross-platform parity remain outstanding. The existing Measurement candidate can be regenerated from retained checkpoints using the same identity, without retranscription or publication. No automatic enrichment is enabled by this migration.
+
+
+## S.2I.0A: Production-recognizer failure inventory
+
+This read-only offline workflow inventories the canonical explicit narration recognizer, not the older dictionary/hybrid research matcher. It runs on retained heavy checkpoints or an exact retained VEGA live/prepared scope exported by a local administrator. No ASR, model invocation, renderer, server changes or credential access. The current Heavy pin has the same recognition/LaTeX/narration policy tuple as deployed S.2H. It binds actual source hashes, exact scope, canonical window digests, seed and sampled cue positions. A 30-minute block split by audio identity (not profile) reserves approximately a quarter of the retained timeline for holdout. Development windows directly adjacent to a retained holdout window are excluded so the canonical neighbor inspection and review context cannot leak holdout text. Holdout evaluation is a separate future step. Gaps are never filled or interpreted as known coverage. The inventory reports retained windows and scanned development windows separately, and refuses mixed identity, noncanonical coverage and excessive input. Catalog titles are not assumed or retrieved.
+
+On TITAN, provision the pinned shared recognizer with the existing CI setup, then inventory checkpoint metadata:
+
+```powershell
+py -3.12 -m stem.sample_checkpoints --inventory
+py -3.12 -m stem.failure_inventory --book <exact-book-key> --profile-key <exact-profile-key> --name measurement-baseline
+```
+
+
+For VEGA-only narration, use the standalone exporter from the Heavy repository root on TITAN. It reads only the retained SQLite job or prepared-window rows from the running container, using a read-only connection and a consistent per-database snapshot. The explicit export is sensitive audiobook text; keep it inside ignored work/, do not attach or commit it to the repository. Inventory emits metadata only. No access token is needed because this is local administrator access to the existing data volume, not an HTTP API. Use the audiobook's item ID to identify the exact scope (for example from Audiobookshelf's item URL), and select the profile/parent matching the narration being heard. It does not infer which stored cohort the bike selected.
+
+```powershell
+Get-Content -Raw .\tools\export_retained_transcripts.py | ssh vega "cd ~/dev/project/fitbaus-transcriber && docker compose exec -T transcriber python - --inventory"
+$scope = '<exact-scope-id>'
+New-Item -ItemType Directory -Force .\work\stem-qualification | Out-Null
+Get-Content -Raw .\tools\export_retained_transcripts.py | ssh vega "cd ~/dev/project/fitbaus-transcriber && docker compose exec -T transcriber python - --scope $scope" | Set-Content -Encoding UTF8 .\work\stem-qualification\elegant-source.json
+py -3.12 -m stem.failure_inventory --vega-export .\work\stem-qualification\elegant-source.json --name elegant-baseline
+```
+
+
+Check SSH exit status and the generated JSON. The report writes exclusive JSON and escaped, self-contained HTML files under work/stem-qualification (open the HTML locally). Independent hint patterns include function application, operators, named symbols, calculus and older formula hints; they are intentionally permissive. Uniform anchors and four discovery queues (hint without match, hint with symbol-only matches, hint with an expression, other recognized) use deterministic bounded sampling; a cue selected by multiple queues is stored once with all memberships. Each case contains the exact anchor and up to two nearby cues each side plus actual canonical recognizer spans and LaTeX for annotations touching the anchor. A cross-cue expression counts once at the window level, while cue-level categories can count multiple touched cues. None of these categories is a correctness label. The JSON expected field remains null pending independent review. The HTML exposes baseline outputs for development only; it is not a blind labeling UI. Do not use discovery queues to estimate population precision or recall. S.2I.0B must implement independent labels, scoring, and holdout handling. No runtime grammar or policy changes; no accuracy claim until labels and actual local results exist.
