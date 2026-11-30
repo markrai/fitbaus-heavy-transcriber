@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from types import MappingProxyType
 
+from .implementation_binding import source_hashes
 from .corpus_model import ROOT, digest, load_corpus, mathematical_digest, read_json, recognition_digest, strict_object
 from .dictionary import Dictionary, Entry, normalize_alias
 from .matcher import MATCHER_VERSION, recognize
@@ -255,10 +256,7 @@ def qualify(root=ROOT, fixtures=FIXTURES, observed=None):
     payload = {
         "schema": REPORT_SCHEMA, "harness_version": HARNESS_VERSION,
         "matcher_version": MATCHER_VERSION,
-        "implementation_sha256": {
-            name: hashlib.sha256(Path(__file__).with_name(name).read_bytes()).hexdigest()
-            for name in ("matcher.py", "dictionary.py", "qualify_recognition.py")
-        },
+        "implementation_sha256": source_hashes(("matcher.py", "dictionary.py", "qualify_recognition.py")),
         "review_dictionary_sha256": dictionary.digest, "binding": binding,
         "representations": len(dictionary.entries), "aliases": len(dictionary.aliases),
         "regression": regression, "context_challenges": challenges,

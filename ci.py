@@ -13,7 +13,7 @@ from test_suite import test_paths
 
 ROOT = Path(__file__).resolve().parent
 UPSTREAM_URL = "https://github.com/markrai/fitbaus-transcriber.git"
-UPSTREAM_SHA = "adb1e9530ef8f03758138703ebd737ff8e2bfe24"
+UPSTREAM_SHA = "d351de633a17aaad320a6aa210adf8c34867f102"
 
 
 def run(*args, cwd=ROOT):
@@ -208,7 +208,10 @@ def main(argv=None):
     if args.suite in ("all", "stem"):
         steps.extend(stem_steps())
     if args.suite in ("all", "renderer"):
-        steps.extend(renderer_steps())
+        renderer = renderer_steps()
+        if args.suite == "renderer":
+            renderer.insert(1, ("[Renderer] Pinned shared STEM engine", prepare_contract))
+        steps.extend(renderer)
     return execute(args.suite, steps)
 
 
