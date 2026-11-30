@@ -91,7 +91,9 @@ class CIDriverTests(unittest.TestCase):
             call(sys.executable, "-m", "pip", "install", "--only-binary=:all:", "-r", "requirements-delivery.txt"),
             call("npm-test", "install", "--ignore-scripts", "--no-audit", "--no-fund",
                  cwd=ci.ROOT / "delivery_renderer"),
-            call(sys.executable, "-m", "compileall", "-q", "app.py", "heavy.py", "companions.py", "epub_inventory.py", "epub_alignment.py", "epub_assets.py", "epub_timing.py", "epub_enrichment.py", "epub_delivery.py", "epub_raster_worker.py", "epub_vector.py", "visual_review.py",
+            call("npm-test", "install", "--ignore-scripts", "--no-audit", "--no-fund",
+                 cwd=ci.ROOT / ".upstream" / "transcriber" / "stem" / "delivery_renderer"),
+            call(sys.executable, "-m", "compileall", "-q", "app.py", "heavy.py", "companions.py", "epub_inventory.py", "epub_alignment.py", "epub_assets.py", "epub_timing.py", "epub_enrichment.py", "epub_delivery.py", "epub_vector.py", "visual_review.py",
                  "ci.py", "test_suite.py", *(str(path.relative_to(ci.ROOT)) for path in ci.test_paths("core"))),
             call(sys.executable, "test_suite.py", "core"),
         ])
@@ -170,7 +172,7 @@ class CIDriverTests(unittest.TestCase):
         summary = self.stdout.getvalue().split("CI SUMMARY (all)", 1)[1]
         self.assertRegex(summary, r"Pinned transcript contract\s+FAIL")
         self.assertRegex(summary, r"Real SVG and PNG smoke\s+SKIP")
-        self.assertIn("Checks: 1 passed, 1 failed, 12 skipped", summary)
+        self.assertIn("Checks: 1 passed, 1 failed, 13 skipped", summary)
         self.assertIn("RESULT: FAIL (exit code 7)", summary)
 
     def test_wrong_node_version_rejected_before_install(self):
@@ -188,7 +190,7 @@ class CIDriverTests(unittest.TestCase):
                 patch.object(ci, "prepare_contract") as prepare:
             self.assertEqual(ci.main(["core"]), 1)
         prepare.assert_not_called()
-        self.assertIn("Checks: 0 passed, 1 failed, 6 skipped", self.stdout.getvalue())
+        self.assertIn("Checks: 0 passed, 1 failed, 7 skipped", self.stdout.getvalue())
         self.assertIn("Failure: Wrong Python", self.stdout.getvalue())
 
     def test_interrupt_reports_failed_and_skipped_checks(self):
@@ -197,7 +199,7 @@ class CIDriverTests(unittest.TestCase):
                 patch.object(ci, "run") as run:
             self.assertEqual(ci.main(["core"]), 130)
         run.assert_not_called()
-        self.assertIn("Checks: 1 passed, 1 failed, 5 skipped", self.stdout.getvalue())
+        self.assertIn("Checks: 1 passed, 1 failed, 6 skipped", self.stdout.getvalue())
         self.assertIn("Failure: Interrupted by user", self.stdout.getvalue())
         self.assertIn("RESULT: FAIL (exit code 130)", self.stdout.getvalue())
 
@@ -207,8 +209,8 @@ class CIDriverTests(unittest.TestCase):
                 patch.object(ci, "require_node"), patch.object(ci, "npm_command", return_value="npm-test"):
             self.assertEqual(ci.main(["core"]), 0)
         renderer.assert_not_called()
-        self.assertEqual(run.call_count, 4)
-        self.assertIn("Checks: 7 passed, 0 failed, 0 skipped", self.stdout.getvalue())
+        self.assertEqual(run.call_count, 5)
+        self.assertIn("Checks: 8 passed, 0 failed, 0 skipped", self.stdout.getvalue())
         self.assertNotIn("[Renderer]", self.stdout.getvalue())
 
 

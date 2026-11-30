@@ -4,31 +4,21 @@ from collections import Counter
 import hashlib
 import json
 from pathlib import Path
-import struct
-import subprocess
 import sys
-import zlib
 
 from epub_assets import RASTER
 from epub_enrichment import (DIGEST, EnrichmentError, MAX_ARTIFACT_BYTES, SCHEMA as SOURCE_SCHEMA,
                              build_artifact, canonical, store_artifact)
 from epub_timing import SCHEMA as TIMING_SCHEMA
 from epub_vector import VectorRejected, VectorUnavailable, render_vector
+from transcriber.png import DeliveryError, MAX_PNG, MAX_WIDTH, MAX_HEIGHT, png_dimensions
+from transcriber.stem.raster import normalize_raster
 
 
 SCHEMA = "fitbaus.epub-delivery-candidate/v1"
 POLICY = "static-rgba-png/v2"
-MAX_PNG = 1024 * 1024
-MAX_WIDTH = 1024
-MAX_HEIGHT = 600
 MAX_ASSETS = 2048
 MAX_TOTAL_PNG = 16 * 1024 * 1024
-WORKER_TIMEOUT = 10
-WORKER = Path(__file__).resolve().with_name("epub_raster_worker.py")
-
-
-class DeliveryError(ValueError):
-    pass
 
 
 def read_source(root, artifact_id):
@@ -61,65 +51,6 @@ def read_source(root, artifact_id):
     except (ValueError, TypeError, KeyError, AttributeError, OverflowError, RecursionError):
         raise DeliveryError("Invalid enrichment artifact contract") from None
     return artifact, assets
-
-
-def png_dimensions(raw):
-    if not 0 < len(raw) <= MAX_PNG or raw[:8] != b"\x89PNG\r\n\x1a\n":
-        raise DeliveryError("Invalid normalized PNG")
-    offset, width, height = 8, 0, 0
-    compressed = bytearray()
-    while offset + 12 <= len(raw):
-        length = struct.unpack_from(">I", raw, offset)[0]
-        end = offset + 12 + length
-        if end > len(raw):
-            break
-        kind = raw[offset + 4:offset + 8]
-        data = raw[offset + 8:end - 4]
-        if zlib.crc32(kind + data) != struct.unpack_from(">I", raw, end - 4)[0]:
-            break
-        if kind == b"IHDR" and offset == 8 and length == 13:
-            width, height, depth, color, comp, filt, interlace = struct.unpack(">IIBBBBB", data)
-            if (not 0 < width <= MAX_WIDTH or not 0 < height <= MAX_HEIGHT
-                    or (depth, color, comp, filt, interlace) != (8, 6, 0, 0, 0)):
-                break
-        elif kind == b"IDAT" and width:
-            compressed.extend(data)
-        elif kind == b"IEND" and width and length == 0 and end == len(raw) and compressed:
-            expected = height * (1 + 4 * width)
-            try:
-                decoder = zlib.decompressobj()
-                pixels = decoder.decompress(compressed, expected + 1)
-                if (len(pixels) == expected and decoder.eof and not decoder.unused_data
-                        and not decoder.unconsumed_tail
-                        and all(pixels[i] <= 4 for i in range(0, expected, 1 + 4 * width))):
-                    return width, height
-            except zlib.error:
-                pass
-            break
-        else:
-            break
-        offset = end
-    raise DeliveryError("Invalid normalized PNG structure")
-
-
-def normalize_raster(asset):
-    try:
-        result = subprocess.run([sys.executable, "-I", str(WORKER), asset["media_type"]],
-                                input=asset["payload"], stdout=subprocess.PIPE,
-                                stderr=subprocess.DEVNULL, timeout=WORKER_TIMEOUT, check=False)
-    except subprocess.TimeoutExpired:
-        return None, "decode_timeout"
-    if result.returncode == 2:
-        return None, "unsupported_or_invalid_raster"
-    if result.returncode != 0:
-        raise DeliveryError("Raster worker failed; install the pinned delivery requirements")
-    try:
-        width, height = png_dimensions(result.stdout)
-    except DeliveryError:
-        return None, "invalid_worker_output"
-    return {"png_sha256": hashlib.sha256(result.stdout).hexdigest(),
-            "width": width, "height": height, "size": len(result.stdout),
-            "payload_base64": base64.b64encode(result.stdout).decode("ascii")}, None
 
 
 def normalize_visual(asset):
