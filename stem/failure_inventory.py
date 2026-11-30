@@ -51,7 +51,15 @@ def checkpoint_scope(work, book, profile_key):
     if len(dirs) != 1:
         raise ValueError("Select exactly one heavy checkpoint book and profile")
     key, directory = dirs[0]
-    windows = [read_checkpoint(path, key)[0] for path in window_paths(directory)]
+    windows = []
+    consumed = cues = 0
+    for path in window_paths(directory):
+        window, _ = read_checkpoint(path, key)
+        consumed += len(canonical(window.to_json()))
+        cues += len(window.cues)
+        if consumed > MAX_BYTES or cues > MAX_CUES:
+            raise ValueError("Retained source exceeds review budget")
+        windows.append(window)
     if not windows:
         raise ValueError("No retained checkpoints")
     identity = windows[0].identity
@@ -65,10 +73,13 @@ def export_scope(path):
     if link_like(path) or not path.is_file():
         raise ValueError("Expected an ordinary retained export file")
     with path.open("rb") as stream:
-        raw = stream.read(MAX_BYTES + 3)
-    if len(raw) > MAX_BYTES + 2:
+        raw = stream.read(MAX_BYTES + 6)
+    if len(raw) > MAX_BYTES + 5:
         raise ValueError("Retained export exceeds byte budget")
-    pack = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=strict_object)
+    text = raw.decode("utf-8-sig").rstrip("\r\n")
+    if len(text.encode("utf-8")) > MAX_BYTES:
+        raise ValueError("Retained export exceeds byte budget")
+    pack = json.loads(text, object_pairs_hook=strict_object)
     if set(pack) != {"schema", "scope", "windows"} or pack["schema"] != EXPORT_SCHEMA:
         raise ValueError("Expected retained transcript export")
     scope = pack["scope"]

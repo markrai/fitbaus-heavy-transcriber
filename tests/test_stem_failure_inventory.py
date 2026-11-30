@@ -29,10 +29,11 @@ class FailureInventoryTests(unittest.TestCase):
         self.root = Path(temp.name)
 
     def test_actual_baseline_and_independent_review_queues(self):
-        windows = [window(0, ("F of pi equals to zero.", "F of x.", "Ordinary prose.",
-                              "x squared equals four.", "<script>alert(1)</script>"))]
+        windows = [window(0, ("F of pi.", "F of x.", "Ordinary prose.",
+                              "x squared equals four.", "<script>alert(1)</script>",
+                              "F of pi equals to zero."))]
         pack, _ = build(SCOPE, windows, incident=True)
-        self.assertEqual(pack["counts"]["scanned_cues"], 5)
+        self.assertEqual(pack["counts"]["scanned_cues"], 6)
         self.assertEqual(pack["partition"], "incident_development_only")
         by_anchor = {case["cue_index"]: case for case in pack["cases"]}
         self.assertEqual(by_anchor[0]["category"], "hint_symbol_only")
@@ -41,6 +42,8 @@ class FailureInventoryTests(unittest.TestCase):
         self.assertEqual(by_anchor[1]["category"], "hint_without_match")
         self.assertEqual(by_anchor[3]["category"], "hint_with_expression")
         self.assertIsNone(by_anchor[2]["category"])
+        self.assertIn("function_application", by_anchor[5]["hints"])
+        self.assertFalse(any(match["latex"].endswith("=0") for match in by_anchor[5]["baseline"]))
         self.assertTrue(all(row["expected"] is None for row in pack["cases"]))
         self.assertFalse(pack["recognition_qualified"])
         self.assertEqual(pack, build(SCOPE, windows, incident=True)[0])
