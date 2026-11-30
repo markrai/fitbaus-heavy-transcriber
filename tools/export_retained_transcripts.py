@@ -14,7 +14,7 @@ MAX_SCOPES = 2048
 
 
 def canonical(value):
-    return json.dumps(value, ensure_ascii=True, sort_keys=True, separators=(",", ":")).encode("ascii")
+    return json.dumps(value, ensure_ascii=True, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("ascii")
 
 
 def scope_id(scope):
@@ -171,12 +171,12 @@ def observed_duration(data, scope):
     if not path.is_file():
         return None
     with closing(connect(path)) as db:
-        rows = db.execute("""SELECT DISTINCT json_extract(payload,'$.scope.duration_ms')
-            FROM observations WHERE json_extract(payload,'$.scope.identity.source_id')=?
-            AND json_extract(payload,'$.scope.identity.item_id')=?
-            AND json_extract(payload,'$.scope.identity.audio_revision')=?
-            AND json_extract(payload,'$.scope.profile')=?
-            AND json_extract(payload,'$.scope.parent_id') IS ? LIMIT 2""",
+        rows = db.execute("""SELECT DISTINCT json_extract(CAST(payload AS TEXT),'$.scope.duration_ms')
+            FROM observations WHERE json_extract(CAST(payload AS TEXT),'$.scope.identity.source_id')=?
+            AND json_extract(CAST(payload AS TEXT),'$.scope.identity.item_id')=?
+            AND json_extract(CAST(payload AS TEXT),'$.scope.identity.audio_revision')=?
+            AND json_extract(CAST(payload AS TEXT),'$.scope.profile')=?
+            AND json_extract(CAST(payload AS TEXT),'$.scope.parent_id') IS ? LIMIT 2""",
                           tuple(scope[k] for k in ("source_id", "item_id", "revision", "profile", "parent_id"))).fetchall()
     if len(rows) == 1 and type(rows[0][0]) is int:
         return rows[0][0]
@@ -247,6 +247,8 @@ def diagnose(data, selected, duration_ms=None, position_ms=None):
         raise ValueError("Duration mismatch")
     if type(duration) is not int or not 0 < duration <= 360000000:
         raise ValueError("Exact book duration required; use --duration-ms")
+    if position_ms is not None and not 0 <= position_ms < duration:
+        raise ValueError("Playback position outside book")
     sources = []
     for value in pack["windows"]:
         start, end = value["coverage"]["start_ms"], value["coverage"]["end_ms"]
@@ -292,9 +294,9 @@ def diagnose(data, selected, duration_ms=None, position_ms=None):
         key = hashlib.sha256(service_canonical(binding)).hexdigest()
         local, value = read_cache(data / "local-notation" / "notation.sqlite3", key,
                                   lambda value: validate_payload(value, evidence, binding))
-        chosen = "local"
+        chosen = "local" if staged["state"] not in ("invalid_size", "invalid_payload") else "staged_error_local_not_verified"
         annotations = value["annotations"] if value is not None else []
-        asset_state = local["state"]
+        asset_state = local["state"] if chosen == "local" else "staged_error"
         if staged_value is not None:
             source = next((row for row in staged_value["source_windows"]
                            if row["start_ms"] == w.start_ms), None)
@@ -304,6 +306,8 @@ def diagnose(data, selected, duration_ms=None, position_ms=None):
                 asset_state = "validated"
             else:
                 chosen = "staged_window_mismatch"
+                asset_state = "staged_window_mismatch"
+                annotations = []
         reports.append({"window_start_ms": w.start_ms, "window_sha256": current.sha256,
                         "job_id": current.spec.id, "preceding": binding["preceding"],
                         "following": binding["following"], "cache_key": key, "local_cache": local,

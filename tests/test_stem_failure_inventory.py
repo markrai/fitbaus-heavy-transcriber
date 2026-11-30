@@ -1,3 +1,4 @@
+import hashlib
 from pathlib import Path
 import json
 import sqlite3
@@ -7,7 +8,7 @@ import unittest
 from transcriber.contract import AudioIdentity, Cue, MAX_WINDOW_MS, TranscriptWindow
 from stem.failure_inventory import (build, canonical, context_rows, export_scope, hint_names,
                                     partition, report_html, save)
-from tools.export_retained_transcripts import run
+from tools.export_retained_transcripts import (inspect_target, match_key, read_cache, run)
 
 W = MAX_WINDOW_MS
 IDENTITY = AudioIdentity("home", "book", "a" * 64)
@@ -128,3 +129,47 @@ class FailureInventoryTests(unittest.TestCase):
         self.assertEqual(entry["windows"], 1)
         pack = json.loads(run(self.root, entry["scope_id"]))
         self.assertEqual(len(pack["windows"]), 1)
+
+
+    def test_cache_diagnostic_validates_without_touching_or_creating_database(self):
+        path = self.root / "notation.sqlite3"
+        value = {"binding": {"test": True}, "annotations": [], "pngs": [],
+                 "summary": {"recognized_count": 0, "candidate_count": 0, "withheld_reasons": {}}}
+        raw = canonical(value)
+        key = hashlib.sha256(canonical(value["binding"])).hexdigest()
+        checked = []
+        self.assertEqual(read_cache(path, key, checked.append)[0]["state"], "missing_database")
+        self.assertFalse(path.exists())
+        with sqlite3.connect(path) as db:
+            db.execute("CREATE TABLE entries (key TEXT PRIMARY KEY,payload BLOB,sha256 TEXT,size INTEGER,touched INTEGER)")
+            db.execute("INSERT INTO entries VALUES (?,?,?,?,?)",
+                       (key, raw, hashlib.sha256(raw).hexdigest(), len(raw), 42))
+        before = path.read_bytes()
+        info, result = read_cache(path, key, checked.append)
+        self.assertEqual(info["state"], "validated")
+        self.assertEqual(result, value)
+        self.assertEqual(checked, [value])
+        self.assertEqual(read_cache(path, "0" * 64, checked.append)[0]["state"], "missing_entry")
+        self.assertEqual(path.read_bytes(), before)
+        with sqlite3.connect(path) as db:
+            db.execute("UPDATE entries SET sha256=?", ("0" * 64,))
+        self.assertEqual(read_cache(path, key, checked.append)[0]["state"], "invalid_payload")
+        self.assertEqual(len(checked), 1)
+
+    def test_target_diagnostic_distinguishes_recognition_and_assets(self):
+        cue = Cue(0, 1000, "Theta.")
+        row = {"latex": r"\theta", "rule": "named_math_symbol",
+               "spans": [{"cue_index": 0, "start": 0, "end": 5, "start_ms": 0,
+                          "end_ms": 1000, "source_text": "Theta"}]}
+        asset = {**row, "png_sha256": "a" * 64}
+        for annotations, edges, state, expected in (
+            ([asset], set(), "validated", "present"),
+            ([], {match_key(row)}, "validated", "withheld_missing_neighbor"),
+            ([], set(), "validated", "absent_from_validated_assets"),
+            ([], set(), "missing_entry", "asset_unverified"),
+        ):
+            result = inspect_target(cue, 0, [row], annotations, edges, state)
+            self.assertEqual(result["recognized"][0]["asset_status"], expected)
+        result = inspect_target(cue, 0, [], [asset], set(), "validated")
+        self.assertEqual(result["recognized"], [])
+        self.assertEqual(result["asset_only_count"], 1)
