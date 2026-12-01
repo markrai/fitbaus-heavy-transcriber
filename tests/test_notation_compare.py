@@ -1,8 +1,10 @@
 import copy
+from contextlib import redirect_stderr, redirect_stdout
+import io
 import unittest
 from unittest.mock import patch
 
-from stem.notation_compare import compare, checked_windows, qualify
+from stem.notation_compare import compare, checked_windows, main, qualify
 from stem.notation_artifact import build_artifact
 from test_notation_artifact import IDENTITY, PROFILE, RENDERER, fixture_png, window
 
@@ -87,3 +89,38 @@ class NotationComparisonTests(unittest.TestCase):
             self.assertTrue(report["current_saved"])
             self.assertFalse(report["published"])
             store.assert_called_once()
+
+    def test_cli_reports_missing_baseline_and_keeps_stdout_clean(self):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with patch("stem.notation_compare.read_candidate",
+                   side_effect=ValueError("Notation candidate unavailable")), \
+                redirect_stdout(stdout), redirect_stderr(stderr):
+            self.assertEqual(main([]), 1)
+        self.assertEqual(stdout.getvalue(), "")
+        self.assertIn("blocked at Read baseline candidate: Notation candidate unavailable",
+                      stderr.getvalue())
+
+    def test_cli_reports_exact_renderer_mismatch_fields(self):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        renderer = dict(RENDERER, lock_sha256="c" * 64)
+        with patch("stem.notation_compare.read_candidate", return_value=(b"", self.baseline)), \
+                patch("stem.notation_compare.verify_retained"), \
+                patch("stem.notation_compare.renderer_identity", return_value=renderer), \
+                patch("stem.notation_compare.build_artifact") as build, \
+                redirect_stdout(stdout), redirect_stderr(stderr):
+            self.assertEqual(main([]), 1)
+            build.assert_not_called()
+        self.assertEqual(stdout.getvalue(), "")
+        self.assertIn("Renderer mismatch: lock_sha256", stderr.getvalue())
+        self.assertNotIn("worker_sha256", stderr.getvalue())
+
+    def test_cli_redacts_unexpected_error_content(self):
+        stderr = io.StringIO()
+        with patch("stem.notation_compare.read_candidate", return_value=(b"", self.baseline)), \
+                patch("stem.notation_compare.verify_retained",
+                      side_effect=ValueError("private narration or local file path")), \
+                redirect_stderr(stderr):
+            self.assertEqual(main([]), 1)
+        self.assertIn("blocked at Verify retained checkpoints: Unexpected failure (ValueError)",
+                      stderr.getvalue())
+        self.assertNotIn("private narration", stderr.getvalue())
