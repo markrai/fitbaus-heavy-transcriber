@@ -39,7 +39,7 @@ def window_neighbors(windows):
         previous, current = current, following
 
 
-def build_artifact(identity, profile, duration_ms, windows):
+def collect_recognition(identity, profile, duration_ms, windows):
     if (type(identity) is not AudioIdentity or not profile_valid(profile)
             or type(duration_ms) is not int or not 0 < duration_ms <= MAX_BOOK_MS):
         raise ValueError("Invalid notation source identity")
@@ -73,6 +73,23 @@ def build_artifact(identity, profile, duration_ms, windows):
     if cursor != duration_ms:
         raise ValueError("Expected complete ordered transcript coverage for this revision")
 
+    return {
+        "identity": {"source_id": identity.source_id, "item_id": identity.item_id,
+                     "audio_revision": identity.audio_revision, "profile": profile,
+                     "duration_ms": duration_ms, "transcript_sha256": digest.hexdigest()},
+        "policy": {"recognition": NOTATION_VERSION, "latex": LATEX_VERSION,
+                   "narration": NARRATION_NOTATION_VERSION},
+        "source_windows": source_windows,
+        "recognized": recognized,
+        "cue_count": cue_count,
+    }
+
+
+def build_artifact(identity, profile, duration_ms, windows):
+    evidence = collect_recognition(identity, profile, duration_ms, windows)
+    source_windows = evidence["source_windows"]
+    recognized = evidence["recognized"]
+    cue_count = evidence["cue_count"]
     renderer = renderer_identity()
     formulas = sorted({row["latex"] for row in recognized})
     rendered, failures, pngs = {}, {}, {}
@@ -120,11 +137,8 @@ def build_artifact(identity, profile, duration_ms, windows):
         annotations.append({"annotation_index": len(annotations), **row, "png_sha256": rendered[latex]})
     artifact = {
         "schema": SCHEMA,
-        "identity": {"source_id": identity.source_id, "item_id": identity.item_id,
-                     "audio_revision": identity.audio_revision, "profile": profile,
-                     "duration_ms": duration_ms, "transcript_sha256": digest.hexdigest()},
-        "policy": {"recognition": NOTATION_VERSION, "latex": LATEX_VERSION,
-                   "narration": NARRATION_NOTATION_VERSION, "renderer": renderer},
+        "identity": evidence["identity"],
+        "policy": {**evidence["policy"], "renderer": renderer},
         "edition_verified": False, "render_qualified": False, "playback_qualified": False,
         "source_windows": source_windows,
         "annotations": annotations,
