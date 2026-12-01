@@ -1,0 +1,114 @@
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import sys
+
+from heavy import ROOT
+from transcriber.contract import AudioIdentity
+from epub_enrichment import canonical
+
+from .notation_artifact import build_artifact, retained_windows
+from .notation_publish import read_candidate, verify_retained
+from .notation_render import renderer_identity
+
+MEASUREMENT_BASELINE = "637e8907feabd0eb1d509d692821a18b7492f90e06416f39ca07faf0397f4a17"
+SCHEMA = "fitbaus.notation-comparison/v1"
+
+
+def indexed(candidate):
+    rows = {}
+    for row in candidate["annotations"]:
+        key = canonical([row["window_start_ms"], row["window_sha256"], row["start_ms"],
+                         row["end_ms"], row["spans"]])
+        if key in rows:
+            raise ValueError("Duplicate annotation provenance")
+        rows[key] = row
+    summary = candidate["summary"]
+    if (len(rows) != summary["candidate_count"]
+            or len(candidate["pngs"]) != summary["unique_png_count"]
+            or summary["recognized_count"] != len(rows) + summary["withheld_count"]):
+        raise ValueError("Invalid annotation summary")
+    return rows
+
+
+def compare(baseline, current):
+    if (baseline["identity"] != current["identity"]
+            or baseline["source_windows"] != current["source_windows"]):
+        raise ValueError("Transcript identity or coverage changed")
+    if baseline["policy"]["renderer"] != current["policy"]["renderer"]:
+        raise ValueError("Renderer identity changed; comparison blocked")
+    old, new = indexed(baseline), indexed(current)
+    added, removed, shared = new.keys() - old.keys(), old.keys() - new.keys(), old.keys() & new.keys()
+    changed = {key for key in shared if any(
+        old[key][field] != new[key][field] for field in ("latex", "rule", "png_sha256"))}
+    def describe(key):
+        row = new[key] if key in new else old[key]
+        return {"window_start_ms": row["window_start_ms"], "start_ms": row["start_ms"],
+                "end_ms": row["end_ms"], "span_sha256": hashlib.sha256(key).hexdigest()}
+    return {"schema": SCHEMA, "verdict": "REVIEW_REQUIRED" if added or removed or changed else "EXACT_ANNOTATION_PARITY",
+            "baseline_id": hashlib.sha256(canonical(baseline)).hexdigest(),
+            "current_id": hashlib.sha256(canonical(current)).hexdigest(),
+            "baseline_policy": baseline["policy"], "current_policy": current["policy"],
+            "transcript_sha256": baseline["identity"]["transcript_sha256"],
+            "baseline_summary": baseline["summary"], "current_summary": current["summary"],
+            "unchanged": len(shared - changed),
+            "added": [describe(key) for key in sorted(added)],
+            "removed": [describe(key) for key in sorted(removed)],
+            "changed": [describe(key) for key in sorted(changed)],
+            "semantic_accuracy_qualified": False, "playback_qualified": False,
+            "published": False}
+
+
+def checked_windows(windows, baseline):
+    annotations = {}
+    for row in baseline["annotations"]:
+        annotations.setdefault(row["window_start_ms"], []).append(row)
+    for window in windows:
+        for row in annotations.pop(window.start_ms, ()):
+            for span in row["spans"]:
+                index = span["cue_index"]
+                if type(index) is not int or not 0 <= index < len(window.cues):
+                    raise ValueError("Invalid baseline cue index")
+                cue = window.cues[index]
+                start, end = span["start"], span["end"]
+                if (type(start) is not int or type(end) is not int
+                        or not 0 <= start < end <= len(cue.text)
+                        or cue.text[start:end] != span["source_text"]
+                        or (cue.start_ms, cue.end_ms) != (span["start_ms"], span["end_ms"])):
+                    raise ValueError("Baseline source span or timing mismatch")
+        yield window
+    if annotations:
+        raise ValueError("Unmatched baseline annotation window")
+
+
+def qualify(root, candidate_id):
+    _, baseline = read_candidate(root, candidate_id)
+    verify_retained(root, baseline)
+    if baseline["policy"]["renderer"] != renderer_identity():
+        raise ValueError("Renderer identity changed; comparison blocked")
+    identity = baseline["identity"]
+    source = AudioIdentity(identity["source_id"], identity["item_id"], identity["audio_revision"])
+    profile, duration = identity["profile"], identity["duration_ms"]
+    windows = checked_windows(retained_windows(root, source, profile, duration), baseline)
+    current = build_artifact(source, profile, duration, windows)
+    return compare(baseline, current)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Compare retained notation candidate against current recognizer without publishing")
+    parser.add_argument("--baseline-id", default=MEASUREMENT_BASELINE)
+    parser.add_argument("--work-dir", type=Path, default=ROOT / "work")
+    args = parser.parse_args(argv)
+    try:
+        report = qualify(args.work_dir, args.baseline_id)
+        print(json.dumps(report, sort_keys=True, indent=2))
+        return 0
+    except (OSError, ValueError, RuntimeError, TypeError, KeyError, AttributeError, RecursionError) as error:
+        print("Notation comparison blocked (" + type(error).__name__ + "): check baseline, checkpoints and renderer identity",
+              file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
