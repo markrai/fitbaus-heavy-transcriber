@@ -9,6 +9,27 @@ from stem.tokenizer import GREEK
 
 
 class ExplicitNotationLatexTests(unittest.TestCase):
+    def test_bounded_logarithm_compatibility(self):
+        for source, latex in (
+            ("log base 5 of 1 over 25 equals negative 2", r"\log_{5}\left(\frac{1}{25}\right)=-2"),
+            ("log base two of eight equals three", r"\log_{2}\left(8\right)=3"),
+            ("log of xy equals log of x plus log of y", r"\log\left(xy\right)=\log\left(x\right)+\log\left(y\right)"),
+            ("log of exponentiation of x equals exponentiation of log of x", r"\log\left(\exp\left(x\right)\right)=\exp\left(\log\left(x\right)\right)"),
+            ("natural logarithm of x", r"\ln\left(x\right)"),
+            ("log of open parenthesis x plus y close parenthesis", r"\log\left(x+y\right)"),
+        ):
+            with self.subTest(source=source):
+                result = recognize_explicit(source)
+                self.assertIsNotNone(result)
+                self.assertEqual(result.source_text, source)
+                self.assertEqual(result.latex(), latex)
+                self.assertEqual(validate_latex(latex), latex)
+        for source in ("log base 5", "log base 1 of x", "log base x of y",
+                       "log base 5 of 1 over 25 plus x", "log of x plus y",
+                       "log of x squared", "log of exp x", "log of data",
+                       "log of x y", "log of am"):
+            self.assertIsNone(recognize_explicit(source), source)
+
     def test_indefinite_integral_compatibility(self):
         for source, latex in (
             ("integral of x squared dx", r"\int x^{2}\,dx"),
