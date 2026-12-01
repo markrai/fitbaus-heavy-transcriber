@@ -8,7 +8,7 @@ from heavy import ROOT
 from transcriber.contract import AudioIdentity
 from epub_enrichment import canonical, store_artifact
 
-from .notation_artifact import SCHEMA as ARTIFACT_SCHEMA, build_artifact, retained_windows
+from .notation_artifact import SCHEMA as ARTIFACT_SCHEMA, build_artifact, collect_recognition, retained_windows
 from .notation_publish import read_candidate, verify_retained
 from .notation_render import renderer_identity
 
@@ -16,6 +16,8 @@ MEASUREMENT_BASELINE = "637e8907feabd0eb1d509d692821a18b7492f90e06416f39ca07faf0
 SCHEMA = "fitbaus.notation-comparison/v1"
 SAFE_FAILURES = frozenset({
     "Invalid notation candidate ID", "Notation candidate unavailable",
+    "Recognition-only comparison requires a baseline with no withheld annotations",
+    "Recognition-only comparison cannot save a rendered candidate",
     "Notation candidate digest or size mismatch", "Unsupported notation candidate",
     "Invalid retained notation identity", "Retained notation transcript exceeds limit",
     "Notation candidate no longer matches retained checkpoints",
@@ -50,14 +52,19 @@ def failure_detail(error):
     return "Unexpected failure (" + type(error).__name__ + ")"
 
 
-def indexed(candidate):
+def index_rows(annotations):
     rows = {}
-    for row in candidate["annotations"]:
+    for row in annotations:
         key = canonical([row["window_start_ms"], row["window_sha256"], row["start_ms"],
                          row["end_ms"], row["spans"]])
         if key in rows:
             raise ValueError("Duplicate annotation provenance")
         rows[key] = row
+    return rows
+
+
+def indexed(candidate):
+    rows = index_rows(candidate["annotations"])
     summary = candidate["summary"]
     if (len(rows) != summary["candidate_count"]
             or len(candidate["pngs"]) != summary["unique_png_count"]
@@ -96,6 +103,45 @@ def compare(baseline, current):
             "published": False}
 
 
+def compare_recognition(baseline, evidence):
+    if (baseline["identity"] != evidence["identity"]
+            or baseline["source_windows"] != evidence["source_windows"]):
+        raise ValueError("Transcript identity or coverage changed")
+    old = indexed(baseline)
+    summary = baseline["summary"]
+    if (summary["withheld_count"] != 0 or summary["withheld_reasons"]
+            or summary["recognized_count"] != len(old)):
+        raise ValueError("Recognition-only comparison requires a baseline with no withheld annotations")
+    new = index_rows(evidence["recognized"])
+    added, removed, shared = new.keys() - old.keys(), old.keys() - new.keys(), old.keys() & new.keys()
+    changed = {key for key in shared if any(
+        old[key][field] != new[key][field] for field in ("latex", "rule"))}
+
+    def describe(key):
+        row = new[key] if key in new else old[key]
+        return {"window_start_ms": row["window_start_ms"], "start_ms": row["start_ms"],
+                "end_ms": row["end_ms"], "span_sha256": hashlib.sha256(key).hexdigest()}
+
+    return {
+        "schema": "fitbaus.notation-recognition-comparison/v1",
+        "verdict": "REVIEW_REQUIRED" if added or removed or changed else "EXACT_RECOGNITION_PARITY",
+        "baseline_id": hashlib.sha256(canonical(baseline)).hexdigest(),
+        "current_recognition_sha256": hashlib.sha256(canonical(evidence)).hexdigest(),
+        "baseline_policy": {key: baseline["policy"][key] for key in ("recognition", "latex", "narration")},
+        "current_policy": evidence["policy"],
+        "transcript_sha256": evidence["identity"]["transcript_sha256"],
+        "window_count": len(evidence["source_windows"]), "cue_count": evidence["cue_count"],
+        "baseline_recognized_count": len(old), "current_recognized_count": len(new),
+        "unchanged": len(shared - changed),
+        "added": [describe(key) for key in sorted(added)],
+        "removed": [describe(key) for key in sorted(removed)],
+        "changed": [describe(key) for key in sorted(changed)],
+        "renderer_exercised": False, "render_qualified": False,
+        "semantic_accuracy_qualified": False, "playback_qualified": False,
+        "published": False, "current_saved": False,
+    }
+
+
 def checked_windows(windows, baseline):
     annotations = {}
     for row in baseline["annotations"]:
@@ -118,11 +164,22 @@ def checked_windows(windows, baseline):
         raise ValueError("Unmatched baseline annotation window")
 
 
-def qualify(root, candidate_id, *, save_current=False, progress=lambda message: None):
+def qualify(root, candidate_id, *, save_current=False, recognition_only=False, progress=lambda message: None):
+    if recognition_only and save_current:
+        raise ValueError("Recognition-only comparison cannot save a rendered candidate")
     progress("Read baseline candidate")
     _, baseline = read_candidate(root, candidate_id)
     progress("Verify retained checkpoints")
     verify_retained(root, baseline)
+    if recognition_only:
+        identity = baseline["identity"]
+        source = AudioIdentity(identity["source_id"], identity["item_id"], identity["audio_revision"])
+        profile, duration = identity["profile"], identity["duration_ms"]
+        progress("Collect recognition without rendering")
+        evidence = collect_recognition(source, profile, duration,
+                                       checked_windows(retained_windows(root, source, profile, duration), baseline))
+        progress("Compare recognition evidence")
+        return compare_recognition(baseline, evidence)
     progress("Check renderer identity")
     expected = baseline["policy"]["renderer"]
     actual = renderer_identity()
@@ -155,6 +212,7 @@ def main(argv=None):
     parser.add_argument("--baseline-id", default=MEASUREMENT_BASELINE)
     parser.add_argument("--work-dir", type=Path, default=ROOT / "work")
     parser.add_argument("--save-current", action="store_true", help="Save the new candidate locally for private review; never publish")
+    parser.add_argument("--recognition-only", action="store_true", help="Compare pre-render expressions and spans without invoking the renderer")
     args = parser.parse_args(argv)
     stage = "Initialize comparison"
 
@@ -165,7 +223,7 @@ def main(argv=None):
 
     try:
         report = qualify(args.work_dir, args.baseline_id, save_current=args.save_current,
-                         progress=progress)
+                         recognition_only=args.recognition_only, progress=progress)
         print(json.dumps(report, sort_keys=True, indent=2))
         return 0
     except (OSError, ValueError, RuntimeError, TypeError, KeyError, AttributeError, RecursionError) as error:
