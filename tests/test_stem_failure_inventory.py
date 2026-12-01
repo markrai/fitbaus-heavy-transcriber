@@ -4,9 +4,10 @@ import json
 import sqlite3
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from transcriber.contract import AudioIdentity, Cue, MAX_WINDOW_MS, TranscriptWindow
-from stem.failure_inventory import (build, canonical, context_rows, export_scope, hint_names,
+from stem.failure_inventory import (build, canonical, candidate_scope, construct_markers, context_rows, export_scope, hint_names,
                                     partition, report_html, save)
 from tools.export_retained_transcripts import (inspect_target, match_key, read_cache, run)
 
@@ -56,6 +57,49 @@ class FailureInventoryTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             save(pack, "review", self.root)
         self.assertEqual(len(list(self.root.iterdir())), 2)
+
+    def test_construct_focus_samples_each_marker_and_not_unrelated_prose(self):
+        source = ["The integral of x.", "The derivative of y.", "The limit approaches zero.",
+                  "The sum from one to five.", "The logarithm of ten.", "Ordinary prose."]
+        pack, _ = build(SCOPE, [window(0, source)], incident=True, focus_constructs=True,
+                        per_queue=2)
+        self.assertEqual(pack["focus"], "construct_markers")
+        self.assertEqual(set(pack["construct_counts"]), {"summation", "integral", "limit",
+                                                         "derivative", "logarithm"})
+        self.assertEqual(sum(pack["construct_counts"]["limit"].values()), 2)
+        self.assertEqual(len(pack["cases"]), 5)
+        self.assertTrue(all(row["construct_markers"] for row in pack["cases"]))
+        self.assertEqual(pack, build(SCOPE, [window(0, source)], incident=True,
+                                     focus_constructs=True, per_queue=2)[0])
+        self.assertIn(b"not error labels", report_html(pack))
+
+    def test_construct_marker_coverage_requires_exact_overlap(self):
+        cue = Cue(0, 1000, "integral x squared")
+        for start, end, state in ((9, 18, "uncovered"), (0, 3, "partial_marker"),
+                                  (0, 8, "covered_marker")):
+            matches = [{"spans": [{"cue_index": 0, "start": start, "end": end}]}]
+            self.assertEqual(construct_markers(cue, 0, matches),
+                             [{"construct": "integral", "start": 0, "end": 8, "state": state}])
+
+    def test_candidate_source_binds_exact_retained_transcript(self):
+        first = window(0, ("The integral of x.",))
+        raw = canonical(first.to_json())
+        binding = {"source_id": "home", "item_id": "book", "audio_revision": "a" * 64,
+                   "profile": "tiny:test:auto", "duration_ms": W,
+                   "transcript_sha256": hashlib.sha256(raw + b"\\n").hexdigest()}
+        candidate = {"identity": binding, "annotations": [],
+                     "source_windows": [{"start_ms": 0, "end_ms": W,
+                                         "sha256": hashlib.sha256(raw).hexdigest(), "cue_count": 1}]}
+        with patch("stem.failure_inventory.read_candidate", return_value=(b"", candidate)), \
+                patch("stem.failure_inventory.retained_windows", return_value=iter([first])):
+            scope, windows = candidate_scope(self.root, "b" * 64)
+            self.assertEqual(scope["kind"], "heavy_checkpoint")
+            self.assertEqual(windows, [first])
+        binding["transcript_sha256"] = "0" * 64
+        with patch("stem.failure_inventory.read_candidate", return_value=(b"", candidate)), \
+                patch("stem.failure_inventory.retained_windows", return_value=iter([first])):
+            with self.assertRaisesRegex(ValueError, "source mismatch"):
+                candidate_scope(self.root, "b" * 64)
 
     def test_context_and_cross_cue_hints(self):
         left = window(0, ("First.", "Second."))
