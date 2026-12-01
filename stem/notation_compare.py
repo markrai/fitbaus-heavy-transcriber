@@ -14,6 +14,40 @@ from .notation_render import renderer_identity
 
 MEASUREMENT_BASELINE = "637e8907feabd0eb1d509d692821a18b7492f90e06416f39ca07faf0397f4a17"
 SCHEMA = "fitbaus.notation-comparison/v1"
+SAFE_FAILURES = frozenset({
+    "Invalid notation candidate ID", "Notation candidate unavailable",
+    "Notation candidate digest or size mismatch", "Unsupported notation candidate",
+    "Invalid retained notation identity", "Retained notation transcript exceeds limit",
+    "Notation candidate no longer matches retained checkpoints",
+    "Checkpoint exceeds result limit", "Checkpoint identity or coverage mismatch",
+    "Notation checkpoint must not traverse a link",
+    "Install the delivery renderer dependencies using Node.js 24 first",
+    "Renderer identity changed; comparison blocked",
+    "Expected complete ordered transcript coverage for this revision",
+    "Notation transcript exceeds size or cue limit",
+    "Notation annotation count exceeds candidate limit",
+    "Notation candidate exceeds PNG budget", "Notation candidate exceeds artifact size limit",
+    "Notation renderer changed during preparation", "Notation renderer busy",
+    "Invalid baseline cue index", "Baseline source span or timing mismatch",
+    "Unmatched baseline annotation window", "Invalid annotation summary",
+    "Duplicate annotation provenance", "Transcript identity or coverage changed",
+    "Stored candidate identity mismatch", "Enrichment store must not be a symlink",
+    "Enrichment artifact must not be a symlink", "Invalid enrichment store entry",
+    "Invalid enrichment artifact destination", "Existing enrichment artifact is corrupt",
+    "Enrichment store is full; remove obsolete local artifacts", "Enrichment store is full",
+})
+
+
+def failure_detail(error):
+    if isinstance(error, FileNotFoundError):
+        return "Required local file is missing"
+    if isinstance(error, PermissionError):
+        return "Required local file cannot be accessed"
+    if isinstance(error, json.JSONDecodeError):
+        return "Invalid local JSON"
+    if str(error) in SAFE_FAILURES:
+        return str(error)
+    return "Unexpected failure (" + type(error).__name__ + ")"
 
 
 def indexed(candidate):
@@ -84,19 +118,31 @@ def checked_windows(windows, baseline):
         raise ValueError("Unmatched baseline annotation window")
 
 
-def qualify(root, candidate_id, *, save_current=False):
+def qualify(root, candidate_id, *, save_current=False, progress=lambda message: None):
+    progress("Read baseline candidate")
     _, baseline = read_candidate(root, candidate_id)
+    progress("Verify retained checkpoints")
     verify_retained(root, baseline)
-    if baseline["policy"]["renderer"] != renderer_identity():
+    progress("Check renderer identity")
+    expected = baseline["policy"]["renderer"]
+    actual = renderer_identity()
+    if expected != actual:
+        fields = [key for key in ("policy", "lock_sha256", "worker_sha256")
+                  if expected.get(key) != actual.get(key)]
+        if fields:
+            progress("Renderer mismatch: " + ", ".join(fields))
         raise ValueError("Renderer identity changed; comparison blocked")
     identity = baseline["identity"]
     source = AudioIdentity(identity["source_id"], identity["item_id"], identity["audio_revision"])
     profile, duration = identity["profile"], identity["duration_ms"]
     windows = checked_windows(retained_windows(root, source, profile, duration), baseline)
+    progress("Regenerate candidate and verify source spans")
     current = build_artifact(source, profile, duration, windows)
+    progress("Compare candidates")
     report = compare(baseline, current)
     report["current_saved"] = False
     if save_current:
+        progress("Save current candidate locally")
         stored = store_artifact(root, current, store_name="notation", schema=ARTIFACT_SCHEMA)
         if stored["artifact_id"] != report["current_id"]:
             raise ValueError("Stored candidate identity mismatch")
@@ -110,13 +156,21 @@ def main(argv=None):
     parser.add_argument("--work-dir", type=Path, default=ROOT / "work")
     parser.add_argument("--save-current", action="store_true", help="Save the new candidate locally for private review; never publish")
     args = parser.parse_args(argv)
+    stage = "Initialize comparison"
+
+    def progress(message):
+        nonlocal stage
+        stage = message
+        print("[Notation comparison] " + message, file=sys.stderr, flush=True)
+
     try:
-        report = qualify(args.work_dir, args.baseline_id, save_current=args.save_current)
+        report = qualify(args.work_dir, args.baseline_id, save_current=args.save_current,
+                         progress=progress)
         print(json.dumps(report, sort_keys=True, indent=2))
         return 0
     except (OSError, ValueError, RuntimeError, TypeError, KeyError, AttributeError, RecursionError) as error:
-        print("Notation comparison blocked (" + type(error).__name__ + "): check baseline, checkpoints and renderer identity",
-              file=sys.stderr)
+        print("Notation comparison blocked at " + stage + ": " + failure_detail(error),
+              file=sys.stderr, flush=True)
         return 1
 
 
