@@ -42,11 +42,13 @@ def compare(baseline, current):
     added, removed, shared = new.keys() - old.keys(), old.keys() - new.keys(), old.keys() & new.keys()
     changed = {key for key in shared if any(
         old[key][field] != new[key][field] for field in ("latex", "rule", "png_sha256"))}
+    summary_changed = baseline["summary"] != current["summary"]
+
     def describe(key):
         row = new[key] if key in new else old[key]
         return {"window_start_ms": row["window_start_ms"], "start_ms": row["start_ms"],
                 "end_ms": row["end_ms"], "span_sha256": hashlib.sha256(key).hexdigest()}
-    return {"schema": SCHEMA, "verdict": "REVIEW_REQUIRED" if added or removed or changed else "EXACT_ANNOTATION_PARITY",
+    return {"schema": SCHEMA, "verdict": "REVIEW_REQUIRED" if added or removed or changed or summary_changed else "EXACT_ANNOTATION_PARITY",
             "baseline_id": hashlib.sha256(canonical(baseline)).hexdigest(),
             "current_id": hashlib.sha256(canonical(current)).hexdigest(),
             "baseline_policy": baseline["policy"], "current_policy": current["policy"],
