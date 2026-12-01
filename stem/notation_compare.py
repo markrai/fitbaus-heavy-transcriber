@@ -1,6 +1,7 @@
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 import sys
 
@@ -37,6 +38,9 @@ SAFE_FAILURES = frozenset({
     "Enrichment artifact must not be a symlink", "Invalid enrichment store entry",
     "Invalid enrichment artifact destination", "Existing enrichment artifact is corrupt",
     "Enrichment store is full; remove obsolete local artifacts", "Enrichment store is full",
+    "Review export requires recognition-only mode", "Invalid review report name",
+    "Review directory must not traverse a link", "Review report already exists",
+    "Review report exceeds size budget",
 })
 
 
@@ -103,7 +107,7 @@ def compare(baseline, current):
             "published": False}
 
 
-def compare_recognition(baseline, evidence):
+def compare_recognition(baseline, evidence, *, review=None):
     if (baseline["identity"] != evidence["identity"]
             or baseline["source_windows"] != evidence["source_windows"]):
         raise ValueError("Transcript identity or coverage changed")
@@ -122,7 +126,7 @@ def compare_recognition(baseline, evidence):
         return {"window_start_ms": row["window_start_ms"], "start_ms": row["start_ms"],
                 "end_ms": row["end_ms"], "span_sha256": hashlib.sha256(key).hexdigest()}
 
-    return {
+    report = {
         "schema": "fitbaus.notation-recognition-comparison/v1",
         "verdict": "REVIEW_REQUIRED" if added or removed or changed else "EXACT_RECOGNITION_PARITY",
         "baseline_id": hashlib.sha256(canonical(baseline)).hexdigest(),
@@ -140,6 +144,43 @@ def compare_recognition(baseline, evidence):
         "semantic_accuracy_qualified": False, "playback_qualified": False,
         "published": False, "current_saved": False,
     }
+
+
+    if review is not None:
+        def expression(row):
+            return {field: row[field] for field in ("latex", "rule", "spans")}
+
+        review.update({"schema": "fitbaus.notation-recognition-review/v1",
+                       "comparison": report,
+                       "added": [{**describe(key), "current": expression(new[key])} for key in sorted(added)],
+                       "removed": [{**describe(key), "baseline": expression(old[key])} for key in sorted(removed)],
+                       "changed": [{**describe(key), "baseline": expression(old[key]),
+                                    "current": expression(new[key])} for key in sorted(changed)]})
+    return report
+
+
+def save_review(root, name, review):
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}", name):
+        raise ValueError("Invalid review report name")
+    directory = Path(root) / "stem-qualification"
+    if any(p.is_symlink() or getattr(p, "is_junction", lambda: False)()
+           for p in (directory, *directory.parents)):
+        raise ValueError("Review directory must not traverse a link")
+    raw = canonical(review)
+    if len(raw) > 8 * 1024 * 1024:
+        raise ValueError("Review report exceeds size budget")
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / (name + ".json")
+    try:
+        stream = path.open("xb")
+    except FileExistsError as error:
+        raise ValueError("Review report already exists") from error
+    try:
+        with stream:
+            stream.write(raw)
+    except BaseException:
+        path.unlink()
+        raise
 
 
 def checked_windows(windows, baseline):
@@ -164,7 +205,11 @@ def checked_windows(windows, baseline):
         raise ValueError("Unmatched baseline annotation window")
 
 
-def qualify(root, candidate_id, *, save_current=False, recognition_only=False, progress=lambda message: None):
+def qualify(root, candidate_id, *, save_current=False, recognition_only=False, review_name=None, progress=lambda message: None):
+    if review_name is not None and not recognition_only:
+        raise ValueError("Review export requires recognition-only mode")
+    if review_name is not None and not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}", review_name):
+        raise ValueError("Invalid review report name")
     if recognition_only and save_current:
         raise ValueError("Recognition-only comparison cannot save a rendered candidate")
     progress("Read baseline candidate")
@@ -179,7 +224,12 @@ def qualify(root, candidate_id, *, save_current=False, recognition_only=False, p
         evidence = collect_recognition(source, profile, duration,
                                        checked_windows(retained_windows(root, source, profile, duration), baseline))
         progress("Compare recognition evidence")
-        return compare_recognition(baseline, evidence)
+        review = {} if review_name is not None else None
+        report = compare_recognition(baseline, evidence, review=review)
+        if review is not None:
+            progress("Save private change review")
+            save_review(root, review_name, review)
+        return report
     progress("Check renderer identity")
     expected = baseline["policy"]["renderer"]
     actual = renderer_identity()
@@ -213,6 +263,7 @@ def main(argv=None):
     parser.add_argument("--work-dir", type=Path, default=ROOT / "work")
     parser.add_argument("--save-current", action="store_true", help="Save the new candidate locally for private review; never publish")
     parser.add_argument("--recognition-only", action="store_true", help="Compare pre-render expressions and spans without invoking the renderer")
+    parser.add_argument("--review-name", help="Write a private change-only JSON report under work/stem-qualification; contains narration excerpts")
     args = parser.parse_args(argv)
     stage = "Initialize comparison"
 
@@ -223,7 +274,7 @@ def main(argv=None):
 
     try:
         report = qualify(args.work_dir, args.baseline_id, save_current=args.save_current,
-                         recognition_only=args.recognition_only, progress=progress)
+                         recognition_only=args.recognition_only, review_name=args.review_name, progress=progress)
         print(json.dumps(report, sort_keys=True, indent=2))
         return 0
     except (OSError, ValueError, RuntimeError, TypeError, KeyError, AttributeError, RecursionError) as error:

@@ -1,10 +1,13 @@
 import copy
 from contextlib import redirect_stderr, redirect_stdout
 import io
+import json
+from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import patch
 
-from stem.notation_compare import compare, compare_recognition, checked_windows, main, qualify
+from stem.notation_compare import compare, compare_recognition, checked_windows, main, qualify, save_review
 from stem.notation_artifact import build_artifact, collect_recognition
 from test_notation_artifact import IDENTITY, PROFILE, RENDERER, fixture_png, window
 
@@ -156,6 +159,39 @@ class NotationComparisonTests(unittest.TestCase):
         evidence["identity"]["transcript_sha256"] = "different"
         with self.assertRaisesRegex(ValueError, "Transcript identity"):
             compare_recognition(self.baseline, evidence)
+
+    def test_private_review_contains_only_delta_and_preserves_redacted_summary(self):
+        evidence = collect_recognition(IDENTITY, PROFILE, 3000, [self.window])
+        evidence["recognized"][0]["latex"] = "x=1"
+        evidence["recognized"].pop()
+        review = {}
+        report = compare_recognition(self.baseline, evidence, review=review)
+        self.assertEqual(report, compare_recognition(self.baseline, evidence))
+        self.assertEqual(review["comparison"], report)
+        self.assertEqual(len(review["changed"]), 1)
+        self.assertEqual(len(review["removed"]), 1)
+        self.assertEqual(review["added"], [])
+        self.assertEqual(review["changed"][0]["current"]["latex"], "x=1")
+        self.assertIn("source_text", review["removed"][0]["baseline"]["spans"][0])
+        self.assertNotIn("latex", report["changed"][0])
+        self.assertNotIn("pngs", review)
+
+    def test_review_export_is_exclusive_and_requires_recognition_only(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            payload = {"schema": "test"}
+            save_review(root, "review", payload)
+            path = root / "stem-qualification" / "review.json"
+            self.assertEqual(json.loads(path.read_bytes()), payload)
+            with self.assertRaisesRegex(ValueError, "already exists"):
+                save_review(root, "review", {"schema": "replacement"})
+            self.assertEqual(json.loads(path.read_bytes()), payload)
+            with self.assertRaisesRegex(ValueError, "Invalid review report name"):
+                save_review(root, "../unsafe", payload)
+        with patch("stem.notation_compare.read_candidate") as read:
+            with self.assertRaisesRegex(ValueError, "requires recognition-only"):
+                qualify("unused", "unused", review_name="review")
+            read.assert_not_called()
 
     def test_recognition_only_cannot_save_candidate(self):
         with patch("stem.notation_compare.read_candidate") as read:

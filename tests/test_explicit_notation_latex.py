@@ -9,6 +9,24 @@ from stem.tokenizer import GREEK
 
 
 class ExplicitNotationLatexTests(unittest.TestCase):
+    def test_indefinite_integral_compatibility(self):
+        for source, latex in (
+            ("integral of x squared dx", r"\int x^{2}\,dx"),
+            ("integral of dx over x", r"\int\frac{dx}{x}"),
+            ("integral of the square root of the quantity 1 plus x squared, dx", r"\int\sqrt{1+x^{2}}\,dx"),
+            ("integral of x to the power of m dx", r"\int x^{m}\,dx"),
+            ("integral of y dx equals the integral of dx over x", r"\int y\,dx=\int\frac{dx}{x}"),
+        ):
+            with self.subTest(source=source):
+                result = recognize_explicit(source)
+                self.assertIsNotNone(result)
+                self.assertEqual(result.source_text, source)
+                self.assertEqual(result.latex(), latex)
+                self.assertEqual(validate_latex(latex), latex)
+        for source in ("integral of x squared", "integral of x dx from zero to one",
+                       "integral of x dx dy", "integral of x dx plus y"):
+            self.assertIsNone(recognize_explicit(source), source)
+
     def test_common_recitations(self):
         for spoken, expected in (
             ("E Equals M C Square", "E=mc^{2}"),

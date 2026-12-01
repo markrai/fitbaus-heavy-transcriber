@@ -315,6 +315,15 @@ class CueNotationTests(unittest.TestCase):
                 self.assertEqual((part.start_ms, part.end_ms), (cue.start_ms, cue.end_ms))
         return result.matches
 
+    def test_integral_cross_cue_compatibility(self):
+        matches = self.matches("The integral of y dx", "equals the integral of dx over x.")
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(matches[0].latex, r"\int y\,dx=\int\frac{dx}{x}")
+        self.assertEqual([part.source_text for part in matches[0].spans],
+                         ["The integral of y dx", "equals the integral of dx over x"])
+        self.assertEqual((matches[0].start_ms, matches[0].end_ms), (0, 2100))
+        self.assertEqual(self.matches("Take the integral of x squared,", "dx.", gap=MAX_GAP_MS + 1), ())
+
     def test_cross_cue_math_with_prose_at_both_edges(self):
         one = "Consider x squared plus"
         two = " y squared equals r squared, which is a circle."
