@@ -17,6 +17,9 @@ from .implementation_binding import source_hashes
 from .sample_checkpoints import (OUTPUT_ROOT, PROFILE_KEYS, FORMULA_HINT, checkpoint_directories,
                                  read_checkpoint, window_paths, rank, offer, ordered, link_like)
 from .corpus_model import strict_object
+from .notation_artifact import retained_windows
+from .notation_compare import checked_windows
+from .notation_publish import read_candidate
 
 SCHEMA = "fitbaus.stem.failure-inventory/v1"
 EXPORT_SCHEMA = "fitbaus.stem.retained-transcripts/v1"
@@ -32,6 +35,15 @@ HINTS = {
     "calculus_series": re.compile(r"\b(?:limit|summation|sum\s+from|integral|derivative|differential|tends\s+to|approaches|partial\s+derivative)\b", re.I),
     "spoken_operators": re.compile(r"\b(?:plus|minus|times|over|is\s+equal|equals\s+to|open\s+parenthes[ie]s|close\s+parenthes[ie]s|quantity|prime)\b", re.I),
 }
+
+CONSTRUCT_HINTS = {
+    "summation": re.compile(r"∑|\b(?:summations?|sum\s+(?:from|over|of))\b", re.I),
+    "integral": re.compile(r"∫|\b(?:integrals?|integrate[ds]?|integration)\b", re.I),
+    "limit": re.compile(r"\b(?:limits?|tends\s+to|approaches)\b", re.I),
+    "derivative": re.compile(r"\b(?:derivatives?|differentiat(?:e[ds]?|ion)|differentials?)\b", re.I),
+    "logarithm": re.compile(r"\b(?:logarithms?|log\s+(?:base|of)|natural\s+log|ln)\b", re.I),
+}
+CONSTRUCT_STATES = ("uncovered", "partial_marker", "covered_marker")
 
 
 def canonical(value):
@@ -66,6 +78,36 @@ def checkpoint_scope(work, book, profile_key):
     scope = {"kind": "heavy_checkpoint", "source_id": identity.source_id, "item_id": identity.item_id,
              "revision": identity.audio_revision, "profile": PROFILE_KEYS[directory.name],
              "parent_id": None, "duration_ms": None}
+    return scope, windows
+
+
+def candidate_scope(work, candidate_id):
+    _, candidate = read_candidate(work, candidate_id)
+    binding = candidate["identity"]
+    identity = AudioIdentity(binding["source_id"], binding["item_id"], binding["audio_revision"])
+    profile, duration = binding["profile"], binding["duration_ms"]
+    windows, records = [], []
+    transcript = hashlib.sha256()
+    total = cues = 0
+    cursor = 0
+    for window in checked_windows(retained_windows(work, identity, profile, duration), candidate):
+        raw = canonical(window.to_json())
+        total += len(raw) + 1
+        cues += len(window.cues)
+        if (total > MAX_BYTES or cues > MAX_CUES or len(windows) >= MAX_WINDOWS
+                or window.start_ms != cursor):
+            raise ValueError("Retained candidate source exceeds audit budget or is incomplete")
+        transcript.update(raw + b"\n")
+        records.append({"start_ms": window.start_ms, "end_ms": window.end_ms,
+                        "sha256": hashlib.sha256(raw).hexdigest(), "cue_count": len(window.cues)})
+        windows.append(window)
+        cursor = window.end_ms
+    if (cursor != duration or records != candidate["source_windows"]
+            or transcript.hexdigest() != binding["transcript_sha256"]):
+        raise ValueError("Retained candidate source mismatch")
+    scope = {"kind": "heavy_checkpoint", "source_id": identity.source_id,
+             "item_id": identity.item_id, "revision": identity.audio_revision,
+             "profile": profile, "parent_id": None, "duration_ms": None}
     return scope, windows
 
 
@@ -147,6 +189,23 @@ def hint_names(cue, following):
             if any(match.start() < len(cue.text) for match in pattern.finditer(source))]
 
 
+def construct_markers(cue, index, matches):
+    spans = [(span["start"], span["end"]) for row in matches
+             for span in row["spans"] if span["cue_index"] == index]
+    result = []
+    for name, pattern in CONSTRUCT_HINTS.items():
+        for marker in pattern.finditer(cue.text):
+            start, end = marker.span()
+            if any(a <= start and end <= b for a, b in spans):
+                state = "covered_marker"
+            elif any(a < end and start < b for a, b in spans):
+                state = "partial_marker"
+            else:
+                state = "uncovered"
+            result.append({"construct": name, "start": start, "end": end, "state": state})
+    return result
+
+
 def context_rows(window, index, previous, following):
     first = max(0, index - 2)
     last = min(len(window.cues), index + 3)
@@ -162,7 +221,7 @@ def context_rows(window, index, previous, following):
             for start, i, cue in rows]
 
 
-def build(scope, windows, *, seed=42, per_queue=60, incident=False):
+def build(scope, windows, *, seed=42, per_queue=60, incident=False, focus_constructs=False, candidate_id=None):
     if type(seed) is not int or not 0 <= seed < 2**32 or type(per_queue) is not int or not 1 <= per_queue <= 100:
         raise ValueError("Invalid review sampling configuration")
     identity, records = validate_source(scope, windows)
@@ -170,6 +229,9 @@ def build(scope, windows, *, seed=42, per_queue=60, incident=False):
     groups = ["development" if incident else partition(seed, key, window.start_ms)
               for window in windows]
     heaps = {name: [] for name in ("uniform", *CATEGORIES)}
+    if focus_constructs:
+        heaps = {name + ":" + state: [] for name in CONSTRUCT_HINTS for state in CONSTRUCT_STATES}
+    construct_counts = {name: Counter() for name in CONSTRUCT_HINTS}
     counts = Counter()
     hints = Counter()
     window_counts = Counter()
@@ -218,9 +280,20 @@ def build(scope, windows, *, seed=42, per_queue=60, incident=False):
                    "cue_index": index, "start_ms": cue.start_ms, "end_ms": cue.end_ms,
                    "hints": tags, "category": category, "baseline": matches,
                    "context": context_rows(window, index, previous, following), "expected": None}
-            offer(heaps["uniform"], per_queue, row, rank(seed, "uniform", case_id))
-            if category:
-                offer(heaps[category], per_queue, row, rank(seed, category, case_id))
+            if focus_constructs:
+                markers = construct_markers(cue, index, matches)
+                row["construct_markers"] = markers
+                queues = set()
+                for marker in markers:
+                    name, state = marker["construct"], marker["state"]
+                    construct_counts[name][state] += 1
+                    queues.add(name + ":" + state)
+                for queue in sorted(queues):
+                    offer(heaps[queue], per_queue, row, rank(seed, queue, case_id))
+            else:
+                offer(heaps["uniform"], per_queue, row, rank(seed, "uniform", case_id))
+                if category:
+                    offer(heaps[category], per_queue, row, rank(seed, category, case_id))
     if not counts["scanned_cues"]:
         raise ValueError("No development cues outside partition edges; use --incident for a development-only source")
     selected = {}
@@ -237,6 +310,12 @@ def build(scope, windows, *, seed=42, per_queue=60, incident=False):
             "per_queue": per_queue, "window_counts": dict(window_counts),
             "counts": dict(counts), "hint_counts": dict(hints), "cases": list(selected.values()),
             "labels_complete": False, "recognition_qualified": False}
+    if focus_constructs:
+        pack["focus"] = "construct_markers"
+        pack["construct_counts"] = {name: {state: counter[state] for state in CONSTRUCT_STATES}
+                                    for name, counter in construct_counts.items()}
+    if candidate_id is not None:
+        pack["baseline_candidate_id"] = candidate_id
     pack["inventory_sha256"] = digest(pack)
     return pack, time.perf_counter() - started
 
@@ -249,12 +328,17 @@ def report_html(pack):
              '<pre>' + escape(json.dumps({"scope": pack["scope"], "counts": pack["counts"],
                                          "window_counts": pack["window_counts"], "policy": pack["policy"],
                                          "partition": pack["partition"]}, indent=2)) + '</pre>']
+    if "construct_counts" in pack:
+        parts.append("<h2>Construct markers (not error labels)</h2><pre>" +
+                     escape(json.dumps(pack["construct_counts"], indent=2)) + "</pre>")
     for case in pack["cases"]:
         parts.append('<article><h2>' + escape(" · ".join(case["review_queues"])) + '</h2><p class="muted">'
                      + escape(str(case["start_ms"]) + " ms · " + case["id"]) + '</p>')
         for cue in case["context"]:
             text = escape(cue["text"])
             parts.append('<p>' + ('<mark>' + text + '</mark>' if cue["anchor"] else text) + '</p>')
+        if "construct_markers" in case:
+            parts.append("<pre>" + escape(json.dumps(case["construct_markers"], indent=2)) + "</pre>")
         parts.append('<h3>Baseline output</h3>')
         for match in case["baseline"]:
             parts.append('<pre>' + escape(match["latex"]) + '\n' +
@@ -294,6 +378,8 @@ def main(argv=None):
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--book")
     mode.add_argument("--vega-export", type=Path)
+    mode.add_argument("--baseline-id", help="Select the exact retained source of a notation candidate")
+    parser.add_argument("--focus-constructs", action="store_true", help="Sample each calculus/logarithm marker by annotation overlap")
     parser.add_argument("--profile-key")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--per-queue", type=int, default=60)
@@ -301,16 +387,24 @@ def main(argv=None):
                         help="Treat entire audiobook as development-only; exclude from future holdout")
     parser.add_argument("--name", required=True)
     args = parser.parse_args(argv)
-    if args.vega_export is not None and args.profile_key is not None:
-        parser.error("Profile is already bound to a Vega export")
+    if args.book is None and args.profile_key is not None:
+        parser.error("Profile selection is only available with --book")
     try:
-        scope, windows = (export_scope(args.vega_export) if args.vega_export is not None
-                          else checkpoint_scope(args.work_dir, args.book, args.profile_key))
-        pack, elapsed = build(scope, windows, seed=args.seed, per_queue=args.per_queue, incident=args.incident)
+        if args.baseline_id is not None:
+            scope, windows = candidate_scope(args.work_dir, args.baseline_id)
+        elif args.vega_export is not None:
+            scope, windows = export_scope(args.vega_export)
+        else:
+            scope, windows = checkpoint_scope(args.work_dir, args.book, args.profile_key)
+        pack, elapsed = build(scope, windows, seed=args.seed, per_queue=args.per_queue,
+                              incident=args.incident, focus_constructs=args.focus_constructs,
+                              candidate_id=args.baseline_id)
         paths = save(pack, args.name)
         print(json.dumps({"inventory_sha256": pack["inventory_sha256"], "policy": pack["policy"],
                           "counts": pack["counts"], "window_counts": pack["window_counts"],
-                          "hint_counts": pack["hint_counts"], "review_cases": len(pack["cases"]),
+                          "hint_counts": pack["hint_counts"],
+                          **({"construct_counts": pack["construct_counts"]} if args.focus_constructs else {}),
+                          "review_cases": len(pack["cases"]),
                           "elapsed_seconds": round(elapsed, 3), "recognition_qualified": False,
                           "outputs": [str(path) for path in paths]}, indent=2))
     except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError) as error:
