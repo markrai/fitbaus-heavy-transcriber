@@ -315,6 +315,24 @@ class CueNotationTests(unittest.TestCase):
                 self.assertEqual((part.start_ms, part.end_ms), (cue.start_ms, cue.end_ms))
         return result.matches
 
+    def test_split_integral_cue_isolation_compatibility(self):
+        matches = self.matches(
+            "Rewrite p equals one half times the",
+            "quantity a plus b, q equals one half times the quantity a minus b, then take the integral",
+            "of S dT equals the integral of one-fourth times the quantity U plus V d the quantity",
+            "U minus V, which equals one-fourth times the integral U dU minus U dV plus V dU minus V",
+            "dv. Continue.",
+        )
+        self.assertEqual([m.latex for m in matches],
+                         [r"p=\frac{1}{2}\times\left(a+b\right)",
+                          r"q=\frac{1}{2}\times\left(a-b\right)"])
+        self.assertEqual([s.cue_index for s in matches[0].spans], [0, 1])
+        self.assertEqual([s.cue_index for s in matches[1].spans], [1])
+        matches = self.matches("Take the integral", "of x squared dx.")
+        self.assertEqual([m.latex for m in matches], [r"\int x^{2}\,dx"])
+        self.assertEqual(self.matches("Consider minus V", "dv."), ())
+        self.assertEqual([m.latex for m in self.matches("Consider minus V.", "dv.")], ["-V"])
+
     def test_integral_cross_cue_compatibility(self):
         matches = self.matches("The integral of y dx", "equals the integral of dx over x.")
         self.assertEqual(len(matches), 1)
