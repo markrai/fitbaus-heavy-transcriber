@@ -11,6 +11,14 @@ from transcriber.stem import latex_validation
 
 
 class SharedStemEngineTests(unittest.TestCase):
+    def test_pinned_scientific_notation_policy(self):
+        from stem.explicit_notation import NOTATION_VERSION
+        from stem.notation_latex import LATEX_VERSION
+        from stem.notation_narration import NARRATION_NOTATION_VERSION
+
+        self.assertEqual((NOTATION_VERSION, LATEX_VERSION, NARRATION_NOTATION_VERSION),
+                         ("explicit-notation-v11", "explicit-ast-latex-v9", "explicit-narration-v12"))
+
     def test_compatibility_modules_are_canonical_modules(self):
         for name in ("tokenizer", "spoken_numbers", "expression", "parser", "explicit_notation", "notation_latex", "notation_narration", "notation_render"):
             with self.subTest(name=name):

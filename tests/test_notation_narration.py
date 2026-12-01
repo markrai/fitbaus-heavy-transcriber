@@ -133,6 +133,8 @@ class NarrationNotationTests(unittest.TestCase):
             ("Use the fraction three quarters.", "three quarters", r"\frac{3}{4}"),
             ("The angle is forty-five degrees.", "forty-five degrees", r"45^{\circ}"),
             ("We have x equals 1,000.", "x equals 1,000", "x=1000"),
+            ("We have x equals 1e-3.", "x equals 1e-3", r"x=1\times10^{-3}"),
+            ("The result is 1.602e-19.", "1.602e-19", r"1.602\times10^{-19}"),
         ):
             with self.subTest(source=source):
                 self.assertEqual(self.pairs(source), [(phrase, latex)])
@@ -142,7 +144,7 @@ class NarrationNotationTests(unittest.TestCase):
                        "We have x equals one percent.", "We have x equals a hundred.",
                        "We have x equals 1,00.", "We have x equals 1, 000.",
                        "We have x equals 3.14.15.", "We have x equals one and 1/2.",
-                       "We have x equals 1e-3.", "We have x equals 1E3.",
+                       "We have x equals 1E3.",
                        "We have x equals 1%.", "We have x equals 1:2.",
                        "We have x equals 1, 000 plus y.", "We walked one hundred miles.",
                        "One half of the audience left.", "Three quarters of the book remained.",
