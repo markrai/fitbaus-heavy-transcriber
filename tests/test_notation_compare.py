@@ -69,3 +69,21 @@ class NotationComparisonTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Renderer identity changed"):
                 qualify("unused", "unused")
             build.assert_not_called()
+
+    def test_candidate_save_is_explicit_and_never_publishes(self):
+        from epub_enrichment import canonical
+        import hashlib
+        candidate_id = hashlib.sha256(canonical(self.current)).hexdigest()
+        with patch("stem.notation_compare.read_candidate", return_value=(b"", self.baseline)), \
+                patch("stem.notation_compare.verify_retained"), \
+                patch("stem.notation_compare.renderer_identity", return_value=RENDERER), \
+                patch("stem.notation_compare.retained_windows", return_value=[self.window]), \
+                patch("stem.notation_compare.build_artifact", return_value=self.current), \
+                patch("stem.notation_compare.store_artifact",
+                      return_value={"artifact_id": candidate_id}) as store:
+            self.assertFalse(qualify("unused", "unused")["current_saved"])
+            store.assert_not_called()
+            report = qualify("unused", "unused", save_current=True)
+            self.assertTrue(report["current_saved"])
+            self.assertFalse(report["published"])
+            store.assert_called_once()
