@@ -315,6 +315,22 @@ class CueNotationTests(unittest.TestCase):
                 self.assertEqual((part.start_ms, part.end_ms), (cue.start_ms, cue.end_ms))
         return result.matches
 
+    def test_bounded_logarithm_cue_compatibility(self):
+        matches = self.matches("Take log base 5", "of 1 over 25 equals negative 2.")
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(matches[0].latex, r"\log_{5}\left(\frac{1}{25}\right)=-2")
+        self.assertEqual([s.source_text for s in matches[0].spans],
+                         ["log base 5", "of 1 over 25 equals negative 2"])
+        self.assertEqual(self.matches("Take log base 5", "of 1 over 25 equals negative 2.",
+                                      gap=MAX_GAP_MS + 1), ())
+        matches = self.matches("We write log of xy equals", "log of x plus log of y.")
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(matches[0].latex, r"\log\left(xy\right)=\log\left(x\right)+\log\left(y\right)")
+        matches = self.matches("Take log of exponentiation of x.")
+        self.assertEqual([m.latex for m in matches], [r"\log\left(\exp\left(x\right)\right)"])
+        for text in ("Keep a log of data.", "The log of x plus y.", "The log base 5 is missing."):
+            self.assertEqual(self.matches(text), ())
+
     def test_split_integral_cue_isolation_compatibility(self):
         matches = self.matches(
             "Rewrite p equals one half times the",
