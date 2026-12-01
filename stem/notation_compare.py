@@ -6,9 +6,9 @@ import sys
 
 from heavy import ROOT
 from transcriber.contract import AudioIdentity
-from epub_enrichment import canonical
+from epub_enrichment import canonical, store_artifact
 
-from .notation_artifact import build_artifact, retained_windows
+from .notation_artifact import SCHEMA as ARTIFACT_SCHEMA, build_artifact, retained_windows
 from .notation_publish import read_candidate, verify_retained
 from .notation_render import renderer_identity
 
@@ -84,7 +84,7 @@ def checked_windows(windows, baseline):
         raise ValueError("Unmatched baseline annotation window")
 
 
-def qualify(root, candidate_id):
+def qualify(root, candidate_id, *, save_current=False):
     _, baseline = read_candidate(root, candidate_id)
     verify_retained(root, baseline)
     if baseline["policy"]["renderer"] != renderer_identity():
@@ -94,16 +94,24 @@ def qualify(root, candidate_id):
     profile, duration = identity["profile"], identity["duration_ms"]
     windows = checked_windows(retained_windows(root, source, profile, duration), baseline)
     current = build_artifact(source, profile, duration, windows)
-    return compare(baseline, current)
+    report = compare(baseline, current)
+    report["current_saved"] = False
+    if save_current:
+        stored = store_artifact(root, current, store_name="notation", schema=ARTIFACT_SCHEMA)
+        if stored["artifact_id"] != report["current_id"]:
+            raise ValueError("Stored candidate identity mismatch")
+        report["current_saved"] = True
+    return report
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Compare retained notation candidate against current recognizer without publishing")
     parser.add_argument("--baseline-id", default=MEASUREMENT_BASELINE)
     parser.add_argument("--work-dir", type=Path, default=ROOT / "work")
+    parser.add_argument("--save-current", action="store_true", help="Save the new candidate locally for private review; never publish")
     args = parser.parse_args(argv)
     try:
-        report = qualify(args.work_dir, args.baseline_id)
+        report = qualify(args.work_dir, args.baseline_id, save_current=args.save_current)
         print(json.dumps(report, sort_keys=True, indent=2))
         return 0
     except (OSError, ValueError, RuntimeError, TypeError, KeyError, AttributeError, RecursionError) as error:
