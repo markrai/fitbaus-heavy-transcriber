@@ -4,8 +4,8 @@ import io
 import unittest
 from unittest.mock import patch
 
-from stem.notation_compare import compare, checked_windows, main, qualify
-from stem.notation_artifact import build_artifact
+from stem.notation_compare import compare, compare_recognition, checked_windows, main, qualify
+from stem.notation_artifact import build_artifact, collect_recognition
 from test_notation_artifact import IDENTITY, PROFILE, RENDERER, fixture_png, window
 
 
@@ -124,3 +124,41 @@ class NotationComparisonTests(unittest.TestCase):
         self.assertIn("blocked at Verify retained checkpoints: Unexpected failure (ValueError)",
                       stderr.getvalue())
         self.assertNotIn("private narration", stderr.getvalue())
+
+    def test_recognition_only_uses_same_pre_render_pass_without_renderer(self):
+        with patch("stem.notation_compare.read_candidate", return_value=(b"", self.baseline)), \
+                patch("stem.notation_compare.verify_retained"), \
+                patch("stem.notation_compare.retained_windows", return_value=[self.window]), \
+                patch("stem.notation_compare.renderer_identity") as renderer, \
+                patch("stem.notation_artifact.renderer_identity") as artifact_renderer, \
+                patch("stem.notation_artifact.render_batch") as render, \
+                patch("stem.notation_compare.store_artifact") as store:
+            report = qualify("unused", "unused", recognition_only=True)
+            self.assertEqual(report["verdict"], "EXACT_RECOGNITION_PARITY")
+            self.assertEqual(report["unchanged"], 2)
+            self.assertFalse(report["renderer_exercised"])
+            self.assertFalse(report["current_saved"])
+            for mock in (renderer, artifact_renderer, render, store):
+                mock.assert_not_called()
+
+    def test_recognition_only_requires_complete_baseline(self):
+        evidence = collect_recognition(IDENTITY, PROFILE, 3000, [self.window])
+        self.baseline["summary"]["withheld_count"] = 1
+        self.baseline["summary"]["recognized_count"] += 1
+        self.baseline["summary"]["withheld_reasons"] = {"render_rejected": 1}
+        with self.assertRaisesRegex(ValueError, "no withheld annotations"):
+            compare_recognition(self.baseline, evidence)
+
+    def test_recognition_only_detects_changes_and_checks_transcript(self):
+        evidence = collect_recognition(IDENTITY, PROFILE, 3000, [self.window])
+        evidence["recognized"][0]["latex"] = "x=1"
+        self.assertEqual(len(compare_recognition(self.baseline, evidence)["changed"]), 1)
+        evidence["identity"]["transcript_sha256"] = "different"
+        with self.assertRaisesRegex(ValueError, "Transcript identity"):
+            compare_recognition(self.baseline, evidence)
+
+    def test_recognition_only_cannot_save_candidate(self):
+        with patch("stem.notation_compare.read_candidate") as read:
+            with self.assertRaisesRegex(ValueError, "cannot save"):
+                qualify("unused", "unused", recognition_only=True, save_current=True)
+            read.assert_not_called()
