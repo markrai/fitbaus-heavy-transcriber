@@ -9,6 +9,30 @@ from stem.tokenizer import GREEK
 
 
 class ExplicitNotationLatexTests(unittest.TestCase):
+    def test_log_orthographic_alias_compatibility(self):
+        for alias, canonical in (
+            ("natural log of x", "natural logarithm of x"),
+            ("natural-log of x", "natural logarithm of x"),
+            ("natural‐logarithm of x", "natural logarithm of x"),
+            ("natural‑log of x", "natural logarithm of x"),
+            ("logarithm of x", "log of x"),
+            ("log-base 5 of 1 over 25 equals negative 2", "log base 5 of 1 over 25 equals negative 2"),
+            ("logarithm‑base two of eight equals three", "log base two of eight equals three"),
+        ):
+            with self.subTest(alias=alias):
+                match = recognize_explicit(alias)
+                expected = recognize_explicit(canonical)
+                self.assertIsNotNone(match)
+                self.assertIsNotNone(expected)
+                self.assertEqual(match.key(), expected.key())
+                self.assertEqual(match.latex(), expected.latex())
+                self.assertEqual(match.source_text, alias)
+                self.assertEqual(validate_latex(match.latex()), match.latex())
+        for source in ("natural log of data", "logarithm of x plus y", "natural-log of x squared",
+                       "log-base 1 of x", "logarithm-base x of y", "log-base 5 of 1 over 25 plus x",
+                       "natural-logarithmic", "log-based model", "sign of x", "pie squared"):
+            self.assertIsNone(recognize_explicit(source), source)
+
     def test_bounded_compound_function_compatibility(self):
         for source, latex in (
             ("L of ab equals L of a plus L of b", r"L\left(ab\right)=L\left(a\right)+L\left(b\right)"),
