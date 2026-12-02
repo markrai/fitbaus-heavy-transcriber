@@ -9,6 +9,28 @@ from stem.tokenizer import GREEK
 
 
 class ExplicitNotationLatexTests(unittest.TestCase):
+    def test_bounded_differential_compatibility(self):
+        for source, latex in (
+            ("dA over dy equals 2x", r"\frac{dA}{dy}=2x"),
+            ("dA equals 4x squared dx", "dA=4x^{2}dx"),
+            ("dx over dy", r"\frac{dx}{dy}"),
+            ("dx times dy", r"dx\times dy"),
+            ("dA equals LdW", "dA=LdW"),
+            ("udv plus vdu equals 0", "udv+vdu=0"),
+            ("dc equals 2da plus db", "dc=2da+db"),
+        ):
+            with self.subTest(source=source):
+                result = recognize_explicit(source)
+                self.assertIsNotNone(result)
+                self.assertEqual(result.source_text, source)
+                self.assertEqual(result.latex(), latex)
+                self.assertEqual(validate_latex(latex), latex)
+        for source in ("dx", "dx dy", "dx plus dy", "da", "LdW", "udv",
+                       "da equals 1", "dA equals LdQ", "dV equals zero",
+                       "x equals 2dL", "dx over dy plus dz",
+                       "ads equals zero", "differential of x plus y"):
+            self.assertIsNone(recognize_explicit(source), source)
+
     def test_bounded_logarithm_compatibility(self):
         for source, latex in (
             ("log base 5 of 1 over 25 equals negative 2", r"\log_{5}\left(\frac{1}{25}\right)=-2"),
