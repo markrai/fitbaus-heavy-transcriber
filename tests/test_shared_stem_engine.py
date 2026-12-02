@@ -11,13 +11,13 @@ from transcriber.stem import latex_validation
 
 
 class SharedStemEngineTests(unittest.TestCase):
-    def test_pinned_differential_notation_policy(self):
+    def test_pinned_compound_function_notation_policy(self):
         from stem.explicit_notation import NOTATION_VERSION
         from stem.notation_latex import LATEX_VERSION
         from stem.notation_narration import NARRATION_NOTATION_VERSION
 
         self.assertEqual((NOTATION_VERSION, LATEX_VERSION, NARRATION_NOTATION_VERSION),
-                         ("explicit-notation-v14", "explicit-ast-latex-v11", "explicit-narration-v16"))
+                         ("explicit-notation-v15", "explicit-ast-latex-v12", "explicit-narration-v17"))
 
     def test_compatibility_modules_are_canonical_modules(self):
         for name in ("tokenizer", "spoken_numbers", "expression", "parser", "explicit_notation", "notation_latex", "notation_narration", "notation_render"):

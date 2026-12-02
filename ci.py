@@ -13,7 +13,7 @@ from test_suite import test_paths
 
 ROOT = Path(__file__).resolve().parent
 UPSTREAM_URL = "https://github.com/markrai/fitbaus-transcriber.git"
-UPSTREAM_SHA = "be752ca9a85d1c5b662ea10021f69f80350d9377"
+UPSTREAM_SHA = "2b04ee477a9d9d2e1167515482af6dda1bb61337"
 
 
 def run(*args, cwd=ROOT):
